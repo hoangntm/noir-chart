@@ -1,0 +1,197 @@
+/*
+ * noir-chart: chart-theme tokens (v0.1.0)
+ * Source of truth for the `chart-theme` registry item and the token block of the
+ * prebuilt `styles.css`. Token NAMES come from docs/spec/API.md §5.1; VALUES are
+ * decided in DESIGN.md (phase C3). Machine-readable copy: chart-theme.tokens.json.
+ *
+ * Contrast rules (PRD A7), measured by docs/design/tools/check-contrast.mjs and
+ * recorded in docs/design/CONTRAST.md:
+ *   text >= 4.5:1, meaningful graphics (series, focus ring, axis, crosshair) >= 3:1,
+ *   checked against the darkest light surface (#E5E6E8, the site ground) and the
+ *   lightest dark surface (#1B1C20, raised panel). White and #0E0F11 pass a fortiori.
+ *
+ * Unitless numbers (stroke widths, radii) are intentional: API §5.1 consumes them as
+ * `stroke-width: var(--chart-stroke-width, 2)` and reads the radii once from JS.
+ */
+
+:root {
+  /* ── Series palette "Still" (default) ─────────────────────────────── */
+  --chart-1: #21459d; /* Deep Water   oklch(0.42 0.15 264) */
+  --chart-2: #c96617; /* Ember        oklch(0.615 0.15 52) */
+  --chart-3: #1f906f; /* Reed         oklch(0.585 0.11 168) */
+  --chart-4: #82222e; /* Garnet       oklch(0.41 0.13 18) */
+  --chart-5: #22749e; /* Lake         oklch(0.53 0.10 236) */
+  --chart-6: #a83876; /* Orchid       oklch(0.52 0.16 350) */
+  --chart-7: #675b12; /* Moss         oklch(0.47 0.09 100) */
+  --chart-8: #27292d; /* Graphite     oklch(0.28 0.008 260) */
+
+  /* Optional non-colour differentiation. Off by default in "Still";
+     the "Ink" palette preset turns them on (see DESIGN.md › Palette presets). */
+  --chart-1-dash: none;
+  --chart-2-dash: none;
+  --chart-3-dash: none;
+  --chart-4-dash: none;
+  --chart-5-dash: none;
+  --chart-6-dash: none;
+  --chart-7-dash: none;
+  --chart-8-dash: none;
+
+  /* ── Surfaces & text ──────────────────────────────────────────────── */
+  --chart-surface: #eaebed;
+  --chart-foreground: #0b0b0c;
+  --chart-muted: #5b5e64;
+
+  /* ── Structure ────────────────────────────────────────────────────── */
+  --chart-grid: #c9ccd0;
+  --chart-grid-width: 1;
+  --chart-grid-dash: none;
+  --chart-axis: #7a7d83;
+  --chart-axis-width: 1;
+  --chart-crosshair: #6e7177;
+  --chart-crosshair-width: 1;
+  --chart-band-highlight: rgb(11 11 12 / 0.05);
+  --chart-track: rgb(11 11 12 / 0.07);
+
+  /* ── Marks ────────────────────────────────────────────────────────── */
+  --chart-stroke-width: 1.75;
+  --chart-stroke-width-active: 2.25;
+  --chart-dot-radius: 3;
+  --chart-active-dot-radius: 4.5;
+  --chart-active-ring: var(--chart-surface);
+  --chart-bar-radius: 4;
+  --chart-area-opacity: 0.22;
+  --chart-area-opacity-end: 0;
+  --chart-inactive-opacity: 0.3;
+
+  /* ── Tooltip: a raised "pebble" on the still surface ──────────────── */
+  --chart-tooltip-bg: #f6f7f8;
+  --chart-tooltip-fg: #0b0b0c;
+  --chart-tooltip-muted: #54575d;
+  --chart-tooltip-border: rgb(11 11 12 / 0.08);
+  --chart-tooltip-radius: 12px;
+  --chart-tooltip-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    0 1px 2px rgb(24 30 38 / 0.06),
+    0 10px 28px -10px rgb(24 30 38 / 0.22);
+  --chart-tooltip-padding: 10px 12px;
+
+  /* ── Legend ───────────────────────────────────────────────────────── */
+  --chart-legend-fg: #4e5156;
+  --chart-legend-hidden-opacity: 0.45;
+  --chart-legend-gap: 20px;
+
+  /* ── Focus ────────────────────────────────────────────────────────── */
+  --chart-focus-ring: #21459d;
+  --chart-focus-ring-width: 2px;
+  --chart-focus-ring-offset: 3px;
+
+  /* ── Type ─────────────────────────────────────────────────────────── */
+  --chart-font-family: inherit;
+  --chart-font-size: 12px;
+  --chart-font-size-tooltip: 12px;
+  --chart-font-weight-value: 500;
+  --chart-numeric: tabular-nums;
+
+  /* ── Motion (see docs/design/MOTION.md) ───────────────────────────── */
+  --chart-motion-duration: 520ms;
+  --chart-motion-duration-fast: 140ms;
+  --chart-motion-easing: cubic-bezier(0.25, 0.9, 0.55, 1);
+}
+
+.dark,
+[data-theme="dark"] {
+  /* ── Series palette "Still" (dark) ────────────────────────────────── */
+  --chart-1: #6895f4; /* Deep Water   oklch(0.68 0.15 264) */
+  --chart-2: #fda856; /* Ember        oklch(0.80 0.14 62) */
+  --chart-3: #6fd5b0; /* Reed         oklch(0.80 0.11 168) */
+  --chart-4: #dc5d63; /* Garnet       oklch(0.64 0.16 20) */
+  --chart-5: #a9e0fe; /* Lake         oklch(0.88 0.07 232) */
+  --chart-6: #e97ab2; /* Orchid       oklch(0.72 0.15 350) */
+  --chart-7: #e9e38a; /* Moss         oklch(0.90 0.11 105) */
+  --chart-8: #7d8085; /* Graphite     oklch(0.60 0.008 260) */
+
+  --chart-1-dash: none;
+  --chart-2-dash: none;
+  --chart-3-dash: none;
+  --chart-4-dash: none;
+  --chart-5-dash: none;
+  --chart-6-dash: none;
+  --chart-7-dash: none;
+  --chart-8-dash: none;
+
+  --chart-surface: #16171a;
+  --chart-foreground: #edeef0;
+  --chart-muted: #9a9da4;
+
+  --chart-grid: #2a2c31;
+  --chart-grid-width: 1;
+  --chart-grid-dash: none;
+  --chart-axis: #6c6f76;
+  --chart-axis-width: 1;
+  --chart-crosshair: #80838a;
+  --chart-crosshair-width: 1;
+  --chart-band-highlight: rgb(237 238 240 / 0.05);
+  --chart-track: rgb(237 238 240 / 0.08);
+
+  --chart-stroke-width: 1.75;
+  --chart-stroke-width-active: 2.25;
+  --chart-dot-radius: 3;
+  --chart-active-dot-radius: 4.5;
+  --chart-active-ring: var(--chart-surface);
+  --chart-bar-radius: 4;
+  --chart-area-opacity: 0.28;
+  --chart-area-opacity-end: 0;
+  --chart-inactive-opacity: 0.3;
+
+  --chart-tooltip-bg: #222328;
+  --chart-tooltip-fg: #edeef0;
+  --chart-tooltip-muted: #a3a6ad;
+  --chart-tooltip-border: rgb(255 255 255 / 0.08);
+  --chart-tooltip-radius: 12px;
+  --chart-tooltip-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 12px 32px -12px rgb(0 0 0 / 0.7);
+  --chart-tooltip-padding: 10px 12px;
+
+  --chart-legend-fg: #b4b7bd;
+  --chart-legend-hidden-opacity: 0.45;
+  --chart-legend-gap: 20px;
+
+  --chart-focus-ring: #8db0ff;
+  --chart-focus-ring-width: 2px;
+  --chart-focus-ring-offset: 3px;
+
+  --chart-font-family: inherit;
+  --chart-font-size: 12px;
+  --chart-font-size-tooltip: 12px;
+  --chart-font-weight-value: 500;
+  --chart-numeric: tabular-nums;
+
+  --chart-motion-duration: 520ms;
+  --chart-motion-duration-fast: 140ms;
+  --chart-motion-easing: cubic-bezier(0.25, 0.9, 0.55, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --chart-motion-duration: 0ms;
+    --chart-motion-duration-fast: 0ms;
+  }
+}
+
+/* Tailwind CSS v4 mapping (API.md §5.2). */
+@theme inline {
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-axis: var(--chart-axis);
+  --color-chart-surface: var(--chart-surface);
+  --color-chart-tooltip: var(--chart-tooltip-bg);
+}
