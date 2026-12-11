@@ -1,0 +1,37 @@
+{
+  "name": "@noir-ui/chart-angular",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    "./styles.css": "./styles.css"
+  },
+  "publishConfig": {
+    "directory": "dist"
+  },
+  "scripts": {
+    "build": "ng-packagr -p ng-package.json -c tsconfig.json",
+    "typecheck": "ngc --noEmit -p tsconfig.json",
+    "test": "vitest run --config ../../vitest.config.ts"
+  },
+  "dependencies": {
+    "@noir-ui/chart-core": "workspace:^",
+    "tslib": "catalog:"
+  },
+  "peerDependencies": {
+    "@angular/core": ">=20",
+    "@angular/common": ">=20"
+  },
+  "devDependencies": {
+    "@angular/common": "catalog:",
+    "@angular/compiler": "catalog:",
+    "@angular/compiler-cli": "catalog:",
+    "@angular/core": "catalog:",
+    "ng-packagr": "~20.3.2",
+    "rxjs": "catalog:",
+    "typescript": "catalog:"
+  }
+}

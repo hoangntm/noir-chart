@@ -1,0 +1,20 @@
+{
+  "name": "@noir-ui/chart",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "noir-chart": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc && node --eval \"require('node:fs').chmodSync('dist/index.js', 0o755)\"",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --config ../../vitest.config.ts"
+  }
+}

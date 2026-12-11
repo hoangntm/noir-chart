@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+registry/schema/*.json
+MASTER_PROMPT.md
+PROGRESS.md
+coordination/
+docs/spec/

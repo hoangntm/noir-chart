@@ -1,0 +1,26 @@
+packages:
+  - apps/*
+  - examples/*
+  - packages/*
+
+resolvePeersFromWorkspaceRoot: false
+
+catalog:
+  '@angular/build': ~20.3.0
+  '@angular/cli': ~20.3.0
+  '@angular/common': ~20.3.0
+  '@angular/compiler': ~20.3.0
+  '@angular/compiler-cli': ~20.3.0
+  '@angular/core': ~20.3.0
+  '@angular/platform-browser': ~20.3.0
+  '@types/react': ~19.2.0
+  '@types/react-dom': ~19.2.0
+  react: ~19.2.0
+  react-dom: ~19.2.0
+  rxjs: ^7.8.2
+  tslib: ^2.8.1
+  typescript: ~5.9.3
+
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
