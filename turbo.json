@@ -6,6 +6,18 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },
+    "@noir-chart/web#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/registry/**",
+        "$TURBO_ROOT$/scripts/build-registry.mjs",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "!public/r/**",
+        "!public/schema/noir-chart.json"
+      ],
+      "outputs": ["dist/**", "public/r/**", "public/schema/noir-chart.json"]
+    },
     "typecheck": {
       "dependsOn": ["^build"],
       "outputs": []
@@ -13,6 +25,15 @@
     "test": {
       "dependsOn": ["build"],
       "outputs": []
+    },
+    "@noir-ui/chart#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/registry/**",
+        "$TURBO_ROOT$/scripts/build-registry.mjs",
+        "$TURBO_ROOT$/packages/*/package.json"
+      ]
     },
     "size-limit": {
       "dependsOn": ["build"],

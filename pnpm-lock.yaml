@@ -65,6 +65,9 @@ importers:
       '@types/node':
         specifier: ^20.19.0
         version: 20.19.43
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
       eslint:
         specifier: ^10.16.0
         version: 10.16.0
@@ -257,7 +260,18 @@ importers:
         version: 5.9.3
     publishDirectory: dist
 
-  packages/cli: {}
+  packages/cli:
+    dependencies:
+      diff:
+        specifier: ^8.0.4
+        version: 8.0.4
+      picocolors:
+        specifier: ^1.1.1
+        version: 1.1.1
+    devDependencies:
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
 
   packages/core:
     devDependencies:

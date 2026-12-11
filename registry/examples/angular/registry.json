@@ -1,0 +1,84 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "noir-chart-fixtures-angular",
+  "homepage": "https://chart.noir.io.vn",
+  "items": [
+    {
+      "name": "fixture-theme",
+      "type": "registry:theme",
+      "title": "Fixture theme",
+      "description": "Synthetic theme for registry and CLI tests.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "cssVars": {
+        "theme": {
+          "color-chart-1": "var(--chart-1)"
+        },
+        "light": {
+          "chart-1": "#123",
+          "chart-2": "#456"
+        },
+        "dark": {
+          "chart-1": "#abc",
+          "chart-2": "#def"
+        }
+      },
+      "css": {
+        "@media (prefers-reduced-motion: reduce)": {
+          ":root": {
+            "--chart-motion-duration": "0ms"
+          }
+        }
+      },
+      "categories": ["charts"],
+      "docs": "Synthetic test fixture.",
+      "meta": {
+        "framework": "angular"
+      }
+    },
+    {
+      "name": "fixture-label",
+      "type": "registry:component",
+      "title": "Fixture label",
+      "description": "Synthetic label for registry and CLI tests.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/angular/fixture-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/examples/angular/fixture-label/fixture-label.ts",
+          "type": "registry:component",
+          "target": "@components/charts/fixture-label.ts"
+        }
+      ],
+      "categories": ["charts"],
+      "docs": "Synthetic test fixture.",
+      "meta": {
+        "framework": "angular"
+      }
+    },
+    {
+      "name": "fixture-panel",
+      "type": "registry:component",
+      "title": "Fixture panel",
+      "description": "Synthetic panel for registry and CLI tests.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "dependencies": ["@angular/core@^20.0.0"],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/angular/fixture-label.json"
+      ],
+      "files": [
+        {
+          "path": "registry/examples/angular/fixture-panel/fixture-panel.ts",
+          "type": "registry:component",
+          "target": "@components/charts/fixture-panel.ts"
+        }
+      ],
+      "categories": ["charts"],
+      "docs": "Synthetic test fixture.",
+      "meta": {
+        "framework": "angular"
+      }
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+name: Registry schema drift
+
+on:
+  pull_request:
+    paths:
+      - 'registry/**'
+      - 'scripts/schema-drift.mjs'
+      - '.github/workflows/registry-schema-drift.yml'
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  schema-drift:
+    name: registry:schema-drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pnpm registry:schema-drift

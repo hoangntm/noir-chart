@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://chart.noir.io.vn/schema/noir-chart.json",
+  "title": "noir-chart project configuration",
+  "type": "object",
+  "required": ["framework", "style", "paths"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "framework": { "enum": ["react", "angular"] },
+    "registry": {
+      "type": "string",
+      "pattern": "^(https?://[^/?#@]+(?:/[^?#]*)?|file://[^?#]+)(?<!/)$",
+      "default": "https://chart.noir.io.vn/r"
+    },
+    "packageManager": { "enum": ["npm", "pnpm", "yarn", "bun"] },
+    "style": {
+      "type": "object",
+      "required": ["tailwind", "css"],
+      "properties": {
+        "tailwind": { "type": "boolean" },
+        "css": { "$ref": "#/definitions/projectPath" }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "required": ["components"],
+      "properties": {
+        "components": { "$ref": "#/definitions/projectPath" },
+        "lib": { "$ref": "#/definitions/projectPath" },
+        "hooks": { "$ref": "#/definitions/projectPath" }
+      }
+    }
+  },
+  "definitions": {
+    "projectPath": {
+      "type": "string",
+      "pattern": "^(?!/|[A-Za-z]:)(?=.*\\S)[^\\\\\\u0000]+$"
+    }
+  }
+}
