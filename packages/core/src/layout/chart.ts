@@ -290,13 +290,11 @@ function ticks(
     ...context,
     step,
   });
-  return scale
-    .ticks(count)
-    .map((value) => ({
-      value,
-      label: label(value),
-      position: q(scale.map(value)),
-    }));
+  return scale.ticks(count).map((value) => ({
+    value,
+    label: label(value),
+    position: q(scale.map(value)),
+  }));
 }
 
 function maxWidth(labels: readonly Tick[], fontSize: number): number {
