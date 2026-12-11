@@ -5,7 +5,7 @@ import type { Item } from './registry.js';
 import { compareMinimum, minimum, overlaps } from './ranges.js';
 
 const packageSpec =
-  /^(@[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*|[a-z0-9][\w.-]*)(?:@([^\r\n]+))?$/;
+  /^(@[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*|[a-z0-9][\w.-]*)(?:@([\w.^~+*<>=| -]+))?$/;
 interface Dependency {
   spec: string;
   range: string;
@@ -80,9 +80,8 @@ function shellArg(arg: string): string {
     (process.platform !== 'win32' && /^[\w@./^-]+$/.test(arg))
   )
     return arg;
-  return process.platform === 'win32'
-    ? `"${arg.replace(/"/g, '""')}"`
-    : `'${arg.replace(/'/g, "'\\''")}'`;
+  // The install plan only accepts package names and semver range characters.
+  return process.platform === 'win32' ? `"${arg}"` : `'${arg}'`;
 }
 
 export async function install(

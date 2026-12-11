@@ -173,14 +173,16 @@ test('updates a disjoint range with the same major and rejects invalid install a
     { manager: 'npm', args: ['install', 'a@^0.2.0'] },
     { manager: 'npm', args: ['install', '-D', 'b@^2.0.0'] },
   ]);
-  expect(() =>
-    installPlan(
-      [{ ...item, dependencies: ['--ignore-scripts'] }],
-      {},
-      'npm',
-      () => {},
-    ),
-  ).toThrow('Invalid npm dependency');
+  for (const dependency of ['--ignore-scripts', 'a@^1.0.0 || "invalid"']) {
+    expect(() =>
+      installPlan(
+        [{ ...item, dependencies: [dependency] }],
+        {},
+        'npm',
+        () => {},
+      ),
+    ).toThrow('Invalid npm dependency');
+  }
 });
 
 test('resolves component, hook and lib placeholders and rejects escaping targets', async () => {
