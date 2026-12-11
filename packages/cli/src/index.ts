@@ -1,9 +1,10 @@
 import * as readline from 'node:readline';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, relative, sep } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import type { ParseArgsConfig } from 'node:util';
-import { WritePlan, resolveTarget, safePath, themeCss } from './files.js';
+import { WritePlan, resolveTarget, safePath } from './files.js';
+import { themeCss } from './styles.js';
 import { install, installPlan } from './install.js';
 import {
   angularOptions,
@@ -15,6 +16,7 @@ import {
   readCss,
   readPackage,
   requireSupportedFramework,
+  resolveAdapterDirectory,
   tailwindImport,
 } from './project.js';
 import { Registry } from './registry.js';
@@ -28,7 +30,7 @@ import {
   missing,
   readOptional,
 } from './shared.js';
-import type { Config, Context, Framework } from './shared.js';
+import type { Config, Context, Framework, Manager } from './shared.js';
 
 declare const CLI_VERSION: string;
 
@@ -98,6 +100,7 @@ async function cssEdits(
   plan: WritePlan,
   items: Item[],
   init: boolean,
+  manager: Manager,
 ): Promise<void> {
   if (!init && !items.some((item) => item.cssVars || item.css)) return;
   const path = await safePath(ctx.cwd, config.style.css, 3);
@@ -110,14 +113,13 @@ async function cssEdits(
         3,
         `Tailwind CSS import not found in ${config.style.css}.`,
       );
-    const directory = join(
+    const directory = await resolveAdapterDirectory(
       ctx.cwd,
-      'node_modules',
-      '@noir-ui',
-      `chart-${config.framework}`,
+      config.framework,
+      manager,
     );
     const route = relative(dirname(path), directory).split(sep).join('/');
-    const directive = `@source "${route.startsWith('.') ? route : `./${route}`}";`;
+    const directive = `@source ${JSON.stringify(route.startsWith('.') ? route : `./${route}`)};`;
     if (!content.split('\n').includes(directive)) {
       const end = imported.index + imported[0].length;
       const remainder = content.slice(end);
@@ -211,9 +213,11 @@ async function initOrAdd(
     resolved,
     typeof values.path === 'string' ? values.path : undefined,
   );
-  await cssEdits(ctx, config, plan, items, init);
-  if (ctx.dryRun) ctx.log('Dry run. Planned file changes:');
-  else await plan.write();
+  await cssEdits(ctx, config, plan, items, init, manager);
+  if (ctx.dryRun) {
+    plan.validate();
+    ctx.log('Dry run. Planned file changes:');
+  } else await plan.write();
   const skipped = plan.summary();
   if (init && !config.style.tailwind && config.framework === 'react') {
     ctx.log(
@@ -289,7 +293,7 @@ async function diffItems(
         );
         ctx.log(
           `${path}\n${patch
-            .trimEnd()
+            .replace(/\n$/, '')
             .split('\n')
             .map((line) => {
               if (line.startsWith('+')) return colors.green(line);

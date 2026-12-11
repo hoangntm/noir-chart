@@ -1,50 +1,98 @@
-type Version = [number, number, number];
-interface Interval {
+type Core = [number, number, number];
+type Version = [...Core, prerelease?: string[]];
+interface Bounds {
   low?: Version;
   high?: Version;
   lowOpen?: boolean;
   highOpen?: boolean;
 }
-
-const term =
-  /^(\^|~|>=|<=|>|<|=)?v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
-
-function compare(a: Version, b: Version): number {
-  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+interface Range extends Bounds {
+  prereleases: Map<string, Core>;
 }
 
-function next([major, minor, patch]: Version, index: number): Version {
+const term =
+  /^(\^|~|>=|<=|>|<|=)?v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[\w.-]+)?$/;
+const numeric = /^(0|[1-9]\d*)$/;
+const core = ([major, minor, patch]: Version): Core => [major, minor, patch];
+const key = (version: Version) => core(version).join('.');
+
+function compare(a: Version, b: Version): number {
+  const difference = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  if (difference) return difference;
+  const [, , , left] = a;
+  const [, , , right] = b;
+  if (!left || !right) return Number(!left) - Number(!right);
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    const l = left[i];
+    const r = right[i];
+    if (l === r) continue;
+    const lNumber = numeric.test(l);
+    const rNumber = numeric.test(r);
+    if (lNumber !== rNumber) return lNumber ? -1 : 1;
+    if (lNumber && l.length !== r.length) return l.length - r.length;
+    return l < r ? -1 : 1;
+  }
+  return left.length - right.length;
+}
+
+function next([major, minor, patch]: Version, index: number): Core {
   if (index === 0) return [major + 1, 0, 0];
   if (index === 1) return [major, minor + 1, 0];
   return [major, minor, patch + 1];
 }
 
-function interval(raw: string): Interval | undefined {
+function interval(
+  raw: string,
+): { bounds: Bounds; prerelease?: Version } | undefined {
   const match = term.exec(raw);
   if (!match) return;
-  const [, operator, ...parts] = match;
-  const precision = parts.findIndex((part) => !/^\d+$/.test(part ?? ''));
-  const [major, minor, patch] = parts.map((part) => Number(part) || 0);
-  if (!precision) return {};
-  const version: Version = [major, minor, patch];
-  const upper = next(version, precision === 1 ? 0 : 1);
+  const [, operator, major, minor, patch, tag] = match;
+  const parts = [major, minor, patch];
+  const wildcard = parts.findIndex((part) => !/^\d+$/.test(part ?? ''));
+  if (wildcard === 0) return { bounds: {} };
+  const version = parts.map((part) => Number(part) || 0) as Core;
+  const prerelease = tag?.split('.');
+  if (
+    prerelease &&
+    (wildcard >= 0 ||
+      prerelease.some((part) => /^\d+$/.test(part) && !numeric.test(part)))
+  )
+    return;
+  const bound: Version = prerelease ? [...version, prerelease] : version;
+  const upper: Version = [...next(version, wildcard === 1 ? 0 : 1), ['0']];
+  let bounds: Bounds;
   if (operator === '^') {
     const index =
-      major || precision === 1 ? 0 : minor || precision === 2 ? 1 : 2;
-    return { low: version, high: next(version, index), highOpen: true };
+      version[0] || wildcard === 1 ? 0 : version[1] || wildcard === 2 ? 1 : 2;
+    bounds = {
+      low: bound,
+      high: [...next(version, index), ['0']],
+      highOpen: true,
+    };
+  } else if (operator === '~') {
+    bounds = { low: bound, high: upper, highOpen: true };
+  } else if (operator === '>=') {
+    bounds = { low: bound };
+  } else if (operator === '>') {
+    bounds =
+      wildcard < 0 ? { low: bound, lowOpen: true } : { low: core(upper) };
+  } else if (operator === '<') {
+    bounds = {
+      high: wildcard < 0 ? bound : [...version, ['0']],
+      highOpen: true,
+    };
+  } else if (operator === '<=') {
+    bounds = wildcard < 0 ? { high: bound } : { high: upper, highOpen: true };
+  } else {
+    bounds =
+      wildcard < 0
+        ? { low: bound, high: bound }
+        : { low: bound, high: upper, highOpen: true };
   }
-  if (operator === '~') return { low: version, high: upper, highOpen: true };
-  if (operator === '>=') return { low: version };
-  if (operator === '>')
-    return precision < 0 ? { low: version, lowOpen: true } : { low: upper };
-  if (operator === '<') return { high: version, highOpen: true };
-  if (operator === '<=')
-    return precision < 0 ? { high: version } : { high: upper, highOpen: true };
-  if (precision < 0) return { low: version, high: version };
-  return { low: version, high: upper, highOpen: true };
+  return { bounds, prerelease: prerelease ? bound : undefined };
 }
 
-function intersect(a: Interval, b: Interval): Interval | undefined {
+function intersect(a: Bounds, b: Bounds): Bounds {
   const bounds = { ...a };
   if (b.low && (!a.low || compare(b.low, a.low) > 0)) {
     bounds.low = b.low;
@@ -58,37 +106,67 @@ function intersect(a: Interval, b: Interval): Interval | undefined {
   } else if (b.high && a.high && compare(b.high, a.high) === 0) {
     bounds.highOpen ||= b.highOpen;
   }
-  if (!bounds.high) return bounds;
-  const low = bounds.low ?? [0, 0, 0];
-  const first = bounds.lowOpen ? next(low, 2) : low;
-  const relation = compare(first, bounds.high);
-  return relation > 0 || (relation === 0 && bounds.highOpen)
-    ? undefined
-    : bounds;
+  return bounds;
 }
 
-function parse(range: string): Interval[] {
-  const result: Interval[] = [];
+function first(
+  { low, high, lowOpen, highOpen }: Bounds,
+  prereleases: Iterable<Core>,
+): Version | undefined {
+  function inside(version: Version) {
+    const bottom = low ? compare(version, low) : 1;
+    const top = high ? compare(version, high) : -1;
+    return (
+      (bottom > 0 || (bottom === 0 && !lowOpen)) &&
+      (top < 0 || (top === 0 && !highOpen))
+    );
+  }
+  const stable = !low
+    ? ([0, 0, 0] as Core)
+    : lowOpen && !low[3]
+      ? next(low, 2)
+      : core(low);
+  const candidates: Version[] = [stable];
+  for (const candidate of prereleases) {
+    const matchingLow = low && key(candidate) === key(low) && low[3];
+    const tag = matchingLow
+      ? lowOpen
+        ? [...matchingLow, '0']
+        : matchingLow
+      : ['0'];
+    candidates.push([...candidate, tag]);
+  }
+  return candidates.filter(inside).sort(compare)[0];
+}
+
+function parse(range: string): Range[] {
+  const result = [];
   for (const alternative of range.split('||')) {
     const terms = alternative
       .trim()
       .replace(/(\^|~|>=|<=|>|<|=)\s+/g, '$1')
       .replace(/(\S+)\s+-\s+(\S+)/g, '>=$1 <=$2')
       .split(/\s+/);
-    let bounds: Interval | undefined = {};
+    let bounds: Bounds = {};
+    const prereleases = new Map<string, Core>();
     for (const part of terms) {
       const candidate = interval(part);
-      bounds = candidate && intersect(bounds, candidate);
-      if (!bounds) break;
+      if (!candidate) return [];
+      bounds = intersect(bounds, candidate.bounds);
+      if (candidate.prerelease)
+        prereleases.set(key(candidate.prerelease), core(candidate.prerelease));
     }
-    if (bounds) result.push(bounds);
+    result.push({ ...bounds, prereleases });
   }
   return result;
 }
 
 export function minimum(range: string): Version | undefined {
   return parse(range)
-    .map(({ low = [0, 0, 0], lowOpen }) => (lowOpen ? next(low, 2) : low))
+    .flatMap((range) => {
+      const version = first(range, range.prereleases.values());
+      return version ? [version] : [];
+    })
     .sort(compare)[0];
 }
 
@@ -97,8 +175,13 @@ export function compareMinimum(a: string, b: string): number {
 }
 
 export function overlaps(a: string, b: string): boolean {
-  return (
-    a === b ||
-    parse(a).some((left) => parse(b).some((right) => intersect(left, right)))
+  return parse(a).some(({ prereleases: left, ...aBounds }) =>
+    parse(b).some(({ prereleases: right, ...bBounds }) => {
+      // Both comparator sets must opt in to prereleases of the same major.minor.patch.
+      const shared = [...left]
+        .filter(([id]) => right.has(id))
+        .map(([, version]) => version);
+      return first(intersect(aBounds, bBounds), shared) !== undefined;
+    }),
   );
 }

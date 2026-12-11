@@ -11,6 +11,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/registry/**",
+        "$TURBO_ROOT$/docs/design/chart-theme.tokens.json",
         "$TURBO_ROOT$/scripts/build-registry.mjs",
         "$TURBO_ROOT$/scripts/typecheck-registry.mjs",
         "$TURBO_ROOT$/packages/*/package.json",
@@ -35,6 +36,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/registry/**",
+        "$TURBO_ROOT$/docs/design/chart-theme.tokens.json",
         "$TURBO_ROOT$/scripts/build-registry.mjs",
         "$TURBO_ROOT$/scripts/typecheck-registry.mjs",
         "$TURBO_ROOT$/packages/*/package.json"

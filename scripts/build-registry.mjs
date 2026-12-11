@@ -163,64 +163,104 @@ const tokens = new Set([
   ].map((name) => `chart-${name}`),
 ]);
 
-async function loadTheme() {
-  const path = 'registry/shared/chart-theme.tokens.json';
-  const palette = await readJson(join(root, path));
+export async function loadTheme(
+  path = join(root, 'registry/shared/chart-theme.tokens.json'),
+) {
+  let palette;
+  try {
+    palette = await readJson(path);
+  } catch (error) {
+    if (
+      error.code !== 'ENOENT' ||
+      path !== join(root, 'registry/shared/chart-theme.tokens.json')
+    )
+      throw error;
+    path = join(root, 'docs/design/chart-theme.tokens.json');
+    palette = await readJson(path);
+  }
+  const { cssVars, css } = palette ?? {};
   check(
-    palette &&
-      Object.keys(palette).every((key) => ['light', 'dark'].includes(key)),
-    `${path}: expected light and dark token maps`,
+    cssVars && Object.keys(cssVars).sort().join(',') === 'dark,light,theme',
+    `${path}: expected cssVars with light, dark and theme maps`,
   );
-  const cssVars = {};
   for (const mode of ['light', 'dark']) {
     check(
-      palette[mode] &&
-        typeof palette[mode] === 'object' &&
-        !Array.isArray(palette[mode]),
+      cssVars[mode] &&
+        typeof cssVars[mode] === 'object' &&
+        !Array.isArray(cssVars[mode]),
       `${path}: expected ${mode} tokens`,
     );
-    const entries = new Map();
-    for (const [key, value] of Object.entries(palette[mode])) {
-      const name = key.replace(/^--/, '');
-      check(
-        tokens.has(name) && !entries.has(name),
-        `${path}: unknown or duplicate ${mode} token ${key}`,
-      );
+    for (const [key, value] of Object.entries(cssVars[mode])) {
+      check(tokens.has(key), `${path}: unknown ${mode} token ${key}`);
       check(
         typeof value === 'string' && value.trim(),
         `${path}: missing value for ${mode} token ${key}`,
       );
-      entries.set(name, value);
     }
-    if (mode === 'light') {
-      for (const name of tokens)
-        check(entries.has(name), `${path}: missing light token ${name}`);
-    }
-    cssVars[mode] = Object.fromEntries(
-      [...tokens]
-        .filter((name) => entries.has(name))
-        .map((name) => [name, entries.get(name)]),
+    for (const name of tokens)
+      check(
+        Object.hasOwn(cssVars[mode], name),
+        `${path}: missing ${mode} token ${name}`,
+      );
+  }
+  function rules(value) {
+    return (
+      value &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      Object.entries(value).every(
+        ([key, entry]) =>
+          (!key.startsWith('--chart-') || tokens.has(key.slice(2))) &&
+          (typeof entry === 'string' ? entry.trim() : rules(entry)),
+      )
     );
   }
-  return {
-    cssVars: {
-      theme: Object.fromEntries(
-        colorTokens.map((name) => [`color-${name}`, `var(--${name})`]),
-      ),
-      ...cssVars,
-    },
-    css: {
-      '@media (prefers-reduced-motion: reduce)': {
-        ':root': {
-          '--chart-motion-duration': '0ms',
-          '--chart-motion-duration-fast': '0ms',
-        },
-      },
-    },
-  };
+  check(rules(css), `${path}: invalid css payload`);
+  const motion = css['@media (prefers-reduced-motion: reduce)']?.[':root'];
+  for (const name of [
+    '--chart-motion-duration',
+    '--chart-motion-duration-fast',
+  ]) {
+    check(
+      motion?.[name] === '0ms',
+      `${path}: reduced motion must set ${name} to 0ms`,
+    );
+  }
+  const mappings = Object.fromEntries([
+    ...Array.from({ length: 8 }, (_, i) => [
+      `color-chart-${i + 1}`,
+      `var(--chart-${i + 1})`,
+    ]),
+    ...['grid', 'axis', 'surface'].map((name) => [
+      `color-chart-${name}`,
+      `var(--chart-${name})`,
+    ]),
+    ['color-chart-tooltip', 'var(--chart-tooltip-bg)'],
+  ]);
+  check(
+    cssVars.theme &&
+      typeof cssVars.theme === 'object' &&
+      !Array.isArray(cssVars.theme),
+    `${path}: invalid Tailwind token map`,
+  );
+  for (const [key, value] of Object.entries(cssVars.theme))
+    check(mappings[key] === value, `${path}: invalid Tailwind mapping ${key}`);
+  for (const key of Object.keys(mappings))
+    check(
+      Object.hasOwn(cssVars.theme, key),
+      `${path}: missing Tailwind mapping ${key}`,
+    );
+  return { cssVars, css };
 }
 
-async function inlineItem(source, framework, sources, versions, schemas) {
+async function inlineItem(
+  source,
+  framework,
+  sources,
+  directory,
+  versions,
+  schemas,
+) {
   const label = `${framework}/${source.name}`;
   check(
     namePattern.test(source.name) && source.name !== 'registry',
@@ -273,7 +313,7 @@ async function inlineItem(source, framework, sources, versions, schemas) {
       `${label}: invalid or duplicate target ${file.target}`,
     );
     targets.add(target);
-    const input = join(root, path);
+    const input = join(directory, framework, source.name, filename);
     check(
       (await realpath(input)) === input,
       `${label}: symlinked source ${path}`,
@@ -359,9 +399,13 @@ function validateGraph(items, framework) {
 export async function buildRegistry({
   fixtures = false,
   checkTypes = true,
+  sourceDirectory,
   output = join(root, 'apps/web/public'),
 } = {}) {
   const sources = fixtures ? 'registry/examples' : 'registry';
+  const directory = sourceDirectory
+    ? await realpath(sourceDirectory)
+    : join(root, sources);
   const [schemas, versions] = await Promise.all([
     loadSchemas(),
     loadVersions(),
@@ -369,7 +413,9 @@ export async function buildRegistry({
   const data = new Map();
   for (const framework of frameworks) {
     const path = `${sources}/${framework}/registry.json`;
-    const manifest = await readJson(join(root, path));
+    const manifest = await readJson(
+      join(directory, framework, 'registry.json'),
+    );
     schemas.validate('registry', manifest, path);
     check(
       Array.isArray(manifest.items) &&
@@ -384,6 +430,7 @@ export async function buildRegistry({
         source,
         framework,
         sources,
+        directory,
         versions,
         schemas,
       );
@@ -443,11 +490,25 @@ export async function buildRegistry({
   schemas.validate('registry', catalog, 'catalog');
 
   if (checkTypes) {
-    for (const [framework, { items }] of data) {
-      await typecheckItems(
-        framework,
-        [...items.values()].flatMap((item) => item.files ?? []),
-      );
+    for (const [framework, { items, graph }] of data) {
+      for (const [name, { files }] of items) {
+        if (!files?.length) continue;
+        const installed = new Set();
+        function include(dependency) {
+          if (installed.has(dependency)) return;
+          installed.add(dependency);
+          for (const child of graph.get(dependency)) include(child);
+        }
+        include(name);
+        await typecheckItems(
+          framework,
+          name,
+          [...installed].flatMap(
+            (dependency) => items.get(dependency).files ?? [],
+          ),
+          join(directory, 'shared', `${name}.inputs.ts`),
+        );
+      }
     }
   }
 

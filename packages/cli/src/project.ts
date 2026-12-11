@@ -41,8 +41,17 @@ const lockfiles = [
 ] as const;
 export function tailwindImport(css: string): RegExpExecArray | undefined {
   const tokens =
-    /\/\*[\s\S]*?\*\/|(@import[\t ]+(['"])tailwindcss\2(?:[\t ]*;|(?=[\t ]*(?:\n|$))))|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
-  for (const match of css.matchAll(tokens)) if (match[1]) return match;
+    /\/\*[\s\S]*?\*\/|(@import\s+(['"])tailwindcss\2)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
+  // Consume the full at-rule, including multiline modifiers and quoted semicolons.
+  const statement =
+    /(?:\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^@;{}"'])*;/y;
+  for (const match of css.matchAll(tokens)) {
+    if (!match[1]) continue;
+    statement.lastIndex = match.index + match[0].length;
+    const suffix = statement.exec(css)?.[0];
+    if (suffix) match[0] += suffix;
+    return match;
+  }
 }
 
 export async function projectJson(
@@ -169,6 +178,32 @@ async function isWorkspace(dir: string, pkg?: JsonObject): Promise<boolean> {
   );
 }
 
+export async function resolveAdapterDirectory(
+  root: string,
+  framework: Framework,
+  manager: Manager,
+): Promise<string> {
+  const packagePath = `node_modules/@noir-ui/chart-${framework}`;
+  for (let dir = root; ; dir = dirname(dir)) {
+    const candidate = join(dir, packagePath);
+    if (await exists(candidate, true)) return candidate;
+    if (await isWorkspace(dir)) {
+      const npmrc =
+        manager === 'pnpm'
+          ? await readOptional(join(dir, '.npmrc'))
+          : undefined;
+      if (
+        manager === 'npm' ||
+        /^\s*node-linker\s*=\s*hoisted\s*$/m.test(npmrc ?? '')
+      )
+        return candidate;
+      break;
+    }
+    if (dirname(dir) === dir || (await exists(join(dir, '.git')))) break;
+  }
+  return join(root, packagePath);
+}
+
 export async function detectFramework(
   ctx: Context,
   pkg: JsonObject,
@@ -284,10 +319,15 @@ function jsonc(source: string): JsonObject {
   );
 }
 
+interface Aliases {
+  baseUrl?: string;
+  paths?: { directory: string; entries: JsonObject };
+}
+
 async function aliases(
   path: string,
   visited = new Set<string>(),
-): Promise<{ base: string; paths: JsonObject } | undefined> {
+): Promise<Aliases | undefined> {
   if (visited.has(path)) return;
   visited.add(path);
   const source = await readOptional(path);
@@ -302,7 +342,7 @@ async function aliases(
   const parents = Array.isArray(config.extends)
     ? config.extends
     : [config.extends];
-  let inherited: Awaited<ReturnType<typeof aliases>>;
+  let inherited: Aliases = {};
   for (const parent of parents) {
     if (
       typeof parent !== 'string' ||
@@ -310,22 +350,26 @@ async function aliases(
     )
       continue;
     const absolute = resolve(dir, parent);
-    inherited =
-      (await aliases(
+    inherited = {
+      ...inherited,
+      ...(await aliases(
         absolute.endsWith('.json') ? absolute : `${absolute}.json`,
-        visited,
-      )) ?? inherited;
+        new Set(visited),
+      )),
+    };
   }
   const options = dict(config.compilerOptions);
-  const base =
+  const baseUrl =
     typeof options.baseUrl === 'string'
       ? resolve(dir, options.baseUrl)
-      : undefined;
-  if (object(options.paths))
-    return { base: base ?? inherited?.base ?? dir, paths: options.paths };
-  if (inherited)
-    return { base: base ?? inherited.base, paths: inherited.paths };
-  return base ? { base, paths: {} } : undefined;
+      : inherited.baseUrl;
+  const paths = object(options.paths)
+    ? { directory: dir, entries: options.paths }
+    : inherited.paths;
+  return {
+    ...(baseUrl === undefined ? {} : { baseUrl }),
+    ...(paths === undefined ? {} : { paths }),
+  };
 }
 
 export async function resolveAlias(
@@ -336,9 +380,9 @@ export async function resolveAlias(
   const config =
     (await aliases(join(root, 'tsconfig.json'))) ??
     (await aliases(join(root, 'jsconfig.json')));
-  if (!config) return;
+  if (!config?.paths) return;
   const matches = [];
-  for (const [pattern, values] of Object.entries(config.paths)) {
+  for (const [pattern, values] of Object.entries(config.paths.entries)) {
     if (!Array.isArray(values) || typeof values[0] !== 'string') continue;
     const star = pattern.indexOf('*');
     if (star < 0 && alias === pattern)
@@ -362,7 +406,7 @@ export async function resolveAlias(
   }
   const best = matches.sort((a, b) => b.rank - a.rank)[0];
   if (!best) return;
-  const target = resolve(config.base, best.value);
+  const target = resolve(config.baseUrl ?? config.paths.directory, best.value);
   if (!within(root, target))
     throw new CliError(
       3,

@@ -233,6 +233,9 @@ export class Registry {
         return location;
       return;
     }
+    if (!namePattern.test(source)) {
+      throw new CliError(4, 'Invalid shadcn registry dependency name.');
+    }
     this.ctx.warn(
       `To install the shadcn dependency yourself, run: npx shadcn add ${source}`,
     );

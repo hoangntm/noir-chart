@@ -41,6 +41,7 @@
       "title": "Fixture label",
       "description": "Synthetic label for registry and CLI tests.",
       "author": "noir-chart <https://chart.noir.io.vn>",
+      "dependencies": ["@angular/core@^20.0.0"],
       "registryDependencies": [
         "https://chart.noir.io.vn/r/angular/fixture-theme.json"
       ],

@@ -1,8 +1,9 @@
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const workspacePaths = {
@@ -18,16 +19,145 @@ const workspacePaths = {
   'rxjs/*': ['packages/angular/node_modules/rxjs/*'],
 };
 
-async function compiler(framework) {
-  if (framework === 'react')
-    return fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
-  const dir = join(root, 'packages/angular/node_modules/@angular/compiler-cli');
-  const angular = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
-  return join(dir, angular.bin.ngc);
+const angularRequire = createRequire(
+  join(root, 'packages/angular/package.json'),
+);
+
+function angularInputs(checker, compiler, component) {
+  const inputs = new Map();
+  const declaration = component.valueDeclaration;
+  const metadata = compiler.getMeta(declaration);
+  if (!metadata?.isComponent)
+    throw new Error('The Angular export must be a component.');
+  const instance = checker.getDeclaredTypeOfSymbol(component);
+  const inheritance = [];
+  for (
+    let meta = metadata;
+    meta;
+    meta = meta.baseClass?.node && compiler.getMeta(meta.baseClass.node)
+  ) {
+    inheritance.unshift(meta);
+  }
+  for (const meta of inheritance) {
+    for (const input of meta.inputs) {
+      const field = instance.getProperty(input.classPropertyName);
+      const fieldType = checker.getTypeOfSymbolAtLocation(field, declaration);
+      let type = fieldType;
+      if (input.isSignal) {
+        const brand = fieldType
+          .getProperties()
+          .find((property) =>
+            property.getName().startsWith('__@ɵINPUT_SIGNAL_BRAND_WRITE_TYPE@'),
+          );
+        if (!brand)
+          throw new Error(
+            `Cannot read the Angular signal input type for ${input.bindingPropertyName}.`,
+          );
+        type = checker.getTypeOfSymbolAtLocation(brand, declaration);
+      } else if (input.transform) {
+        type = checker.getTypeFromTypeNode(input.transform.type.node);
+      }
+      inputs.set(input.bindingPropertyName, { type, required: input.required });
+    }
+  }
+  return inputs;
 }
 
-export async function typecheckItems(framework, files) {
-  if (!files.length) return;
+function properties(checker, type, location) {
+  return new Map(
+    type?.getProperties().map((property) => [
+      property.getName(),
+      {
+        required: !(property.flags & ts.SymbolFlags.Optional),
+        type: checker.getTypeOfSymbolAtLocation(property, location),
+      },
+    ]),
+  );
+}
+
+function sameType(checker, a, b, optional) {
+  const members = (type) =>
+    (type.isUnion() ? type.types : [type]).filter(
+      (member) => !optional || !(member.flags & ts.TypeFlags.Undefined),
+    );
+  const assignable = (left, right) =>
+    members(left).every(
+      (type) =>
+        !(type.flags & ts.TypeFlags.Any) &&
+        members(right).some((target) =>
+          checker.isTypeAssignableTo(type, target),
+        ),
+    );
+  return assignable(a, b) && assignable(b, a);
+}
+
+function checkContract({ framework, name, program, angular, entry, contract }) {
+  const checker = program.getTypeChecker();
+  function exported(path, name) {
+    const file = program.getSourceFile(path);
+    const symbol = file && checker.getSymbolAtLocation(file);
+    const item =
+      symbol &&
+      checker
+        .getExportsOfModule(symbol)
+        .find((item) => item.getName() === name);
+    if (!item) throw new Error(`${path} must export ${name}.`);
+    return item.flags & ts.SymbolFlags.Alias
+      ? checker.getAliasedSymbol(item)
+      : item;
+  }
+
+  const component = exported(
+    entry,
+    name
+      .split('-')
+      .map((word) => word[0].toUpperCase() + word.slice(1))
+      .join(''),
+  );
+  const contractType = exported(contract, 'Inputs');
+  const expected = properties(
+    checker,
+    checker.getDeclaredTypeOfSymbol(contractType),
+    contractType.declarations[0],
+  );
+  let actual;
+  if (framework === 'angular') {
+    actual = angularInputs(checker, angular.compiler, component);
+  } else {
+    const declaration = component.valueDeclaration;
+    const signature = checker
+      .getTypeOfSymbolAtLocation(component, declaration)
+      .getCallSignatures()[0];
+    if (!signature)
+      throw new Error('The React export must be a component function.');
+    const props = signature.getParameters()[0];
+    actual = properties(
+      checker,
+      props && checker.getTypeOfSymbolAtLocation(props, declaration),
+      declaration,
+    );
+  }
+  for (const key of new Set([...expected.keys(), ...actual.keys()])) {
+    const wanted = expected.get(key);
+    const found = actual.get(key);
+    if (
+      !wanted ||
+      !found ||
+      wanted.required !== found.required ||
+      !sameType(checker, wanted.type, found.type, !wanted.required)
+    ) {
+      const describe = (input) =>
+        input
+          ? `${input.required ? 'required' : 'optional'} ${checker.typeToString(input.type)}`
+          : 'absent';
+      throw new Error(
+        `Public input ${key} expected ${describe(wanted)}, got ${describe(found)}.`,
+      );
+    }
+  }
+}
+
+export async function typecheckItems(framework, name, files, contract) {
   const staged = await mkdtemp(join(tmpdir(), `noir-registry-${framework}-`));
   try {
     const sources = [];
@@ -39,6 +169,11 @@ export async function typecheckItems(framework, files) {
       sources.push(path);
     }
     const config = join(staged, 'tsconfig.json');
+    const entry = join(
+      staged,
+      'components/charts',
+      `${name}.${framework === 'react' ? 'tsx' : 'ts'}`,
+    );
     await writeFile(
       config,
       JSON.stringify({
@@ -57,13 +192,52 @@ export async function typecheckItems(framework, files) {
           strictTemplates: true,
           strictInjectionParameters: true,
         },
-        files: sources,
+        files: [...sources, contract],
       }),
     );
-    execFileSync(process.execPath, [await compiler(framework), '-p', config], {
-      cwd: root,
-      stdio: 'inherit',
-    });
+    let angular;
+    let program;
+    let diagnostics;
+    if (framework === 'angular') {
+      const ng = await import(
+        pathToFileURL(angularRequire.resolve('@angular/compiler-cli')).href
+      );
+      const { rootNames, options, errors } = ng.readConfiguration(config);
+      angular = new ng.NgtscProgram(
+        rootNames,
+        options,
+        ng.createCompilerHost({ options }),
+      );
+      program = angular.getTsProgram();
+      diagnostics = [
+        ...errors,
+        ...angular.getNgOptionDiagnostics(),
+        ...angular.getNgStructuralDiagnostics(),
+        ...angular.getNgSemanticDiagnostics(),
+      ];
+    } else {
+      const { config: json, error } = ts.readConfigFile(
+        config,
+        ts.sys.readFile,
+      );
+      const parsed = ts.parseJsonConfigFileContent(json, ts.sys, staged);
+      program = ts.createProgram(parsed.fileNames, parsed.options);
+      diagnostics = error ? [error, ...parsed.errors] : parsed.errors;
+    }
+    diagnostics.push(...ts.getPreEmitDiagnostics(program));
+    if (diagnostics.length)
+      throw new Error(
+        ts
+          .formatDiagnostics(diagnostics, {
+            getCurrentDirectory: () => staged,
+            getCanonicalFileName: (file) => file,
+            getNewLine: () => '\n',
+          })
+          .trim(),
+      );
+    checkContract({ framework, name, program, angular, entry, contract });
+  } catch (cause) {
+    throw new Error(`${framework}/${name}: ${cause.message}`, { cause });
   } finally {
     await rm(staged, { force: true, recursive: true });
   }

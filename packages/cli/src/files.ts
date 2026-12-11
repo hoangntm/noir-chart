@@ -17,10 +17,8 @@ import {
   within,
 } from './shared.js';
 import type { Config, Context } from './shared.js';
-import type { CssRules, Item, ResolvedItem } from './registry.js';
+import type { ResolvedItem } from './registry.js';
 
-const themeStart = '/* noir-chart:theme:start */';
-const themeEnd = '/* noir-chart:theme:end */';
 type Decision = 'created' | 'overwritten' | 'unchanged' | 'skipped';
 interface Write {
   path: string;
@@ -243,6 +241,7 @@ export class WritePlan {
   }
 
   async write(): Promise<void> {
+    this.validate();
     for (const { path, content, action } of this.#writes.values()) {
       if (action === 'created' || action === 'overwritten') {
         const verified = await safePath(
@@ -256,6 +255,19 @@ export class WritePlan {
             `File target changed during install: ${relative(this.ctx.cwd, path)}.`,
           );
         await atomicWrite(verified, content, this.ctx.signal);
+      }
+    }
+  }
+
+  validate(): void {
+    for (const path of this.#writes.keys()) {
+      for (let dir = dirname(path); dir !== this.ctx.cwd; dir = dirname(dir)) {
+        if (this.#writes.has(dir)) {
+          throw new CliError(
+            4,
+            `Conflicting file targets: ${relative(this.ctx.cwd, dir)} and ${relative(this.ctx.cwd, path)}.`,
+          );
+        }
       }
     }
   }
@@ -276,133 +288,4 @@ export class WritePlan {
     }
     return groups.skipped.length > 0;
   }
-}
-
-function cssLines(rules: CssRules, indent = ''): string[] {
-  return Object.entries(rules).flatMap(([key, value]) => {
-    if (typeof value === 'string') {
-      if (key.startsWith('@'))
-        return [`${indent}${key} ${value.replace(/;$/, '')};`];
-      return [`${indent}${key}: ${value.replace(/;$/, '')};`];
-    }
-    return [
-      `${indent}${key} {`,
-      ...cssLines(value, `${indent}  `),
-      `${indent}}`,
-    ];
-  });
-}
-
-// Consume CSS strings and comments as whole tokens when looking for custom-property declarations.
-const declarations =
-  /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(--chart-\d+)\s*:\s*((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\/|[^;{}"'])*)(;|(?=}))/g;
-
-function withoutTokens(rules: CssRules, ignored: Set<string>): CssRules {
-  return Object.fromEntries(
-    Object.entries(rules).flatMap<[string, string | CssRules]>(
-      ([key, value]) => {
-        if (ignored.has(key)) return [];
-        if (typeof value === 'string') return [[key, value]];
-        return [[key, withoutTokens(value, ignored)]];
-      },
-    ),
-  );
-}
-
-export async function themeCss(
-  source: string,
-  items: Item[],
-  tailwind: boolean,
-  ctx: Context,
-): Promise<string> {
-  const themed = items.filter((item) => item.cssVars || item.css);
-  if (!themed.length) return source;
-  source = lf(source);
-  const start = source.indexOf(themeStart);
-  const end = source.indexOf(themeEnd);
-  if (
-    start < 0 !== end < 0 ||
-    (start >= 0 &&
-      (start > end ||
-        source.indexOf(themeStart, start + themeStart.length) >= 0 ||
-        source.indexOf(themeEnd, end + themeEnd.length) >= 0))
-  ) {
-    throw new CliError(
-      3,
-      'Invalid noir-chart theme markers in the global CSS file.',
-    );
-  }
-  let before = start < 0 ? source : source.slice(0, start);
-  let after = start < 0 ? '' : source.slice(end + themeEnd.length);
-  const settings = {
-    light: new Map<string, string>(),
-    dark: new Map<string, string>(),
-    theme: new Map<string, string>(),
-  };
-  const overrides = new Set<string>();
-  for (const item of themed) {
-    for (const mode of ['light', 'dark', 'theme'] as const) {
-      for (const [key, value] of Object.entries(item.cssVars?.[mode] ?? {})) {
-        const name = `--${key.replace(/^--/, '')}`;
-        settings[mode].set(name, value);
-        if (mode !== 'theme') overrides.add(name);
-      }
-    }
-  }
-  const collisions = new Set<string>();
-  for (const fragment of [before, after]) {
-    for (const [, name] of fragment.matchAll(declarations))
-      if (overrides.has(name)) collisions.add(name);
-  }
-  if (collisions.size) {
-    const replace =
-      !ctx.yes &&
-      !ctx.dryRun &&
-      !/^n(o)?$/i.test(
-        (
-          await ctx.ask(
-            "Replace existing --chart-1..5 values with noir-chart's palette? (Y/n) ",
-          )
-        ).trim(),
-      );
-    if (replace) {
-      const clear = (fragment: string) =>
-        fragment.replace(declarations, (match, name: string) =>
-          collisions.has(name) ? '' : match,
-        );
-      before = clear(before);
-      after = clear(after);
-      collisions.clear();
-    } else {
-      ctx.warn(`Keeping existing chart values: ${[...collisions].join(', ')}.`);
-    }
-  }
-
-  const rules: CssRules = Object.create(null);
-  for (const [mode, selector] of [
-    ['light', ':root'],
-    ['dark', '.dark, [data-theme="dark"]'],
-    ['theme', '@theme inline'],
-  ] as const) {
-    const entries = [...settings[mode]].filter(
-      ([name]) => !collisions.has(name),
-    );
-    if (entries.length && (mode !== 'theme' || tailwind))
-      rules[selector] = Object.fromEntries(entries);
-  }
-  const nested = themed.flatMap((item) =>
-    cssLines(withoutTokens(item.css ?? {}, collisions)),
-  );
-  const block = [themeStart, ...cssLines(rules), ...nested, themeEnd].join(
-    '\n',
-  );
-  if (start >= 0) return `${before}${block}${after}`;
-  const separator = before.endsWith('\n\n')
-    ? ''
-    : before.endsWith('\n')
-      ? '\n'
-      : before
-        ? '\n\n'
-        : '';
-  return `${before}${separator}${block}\n`;
 }

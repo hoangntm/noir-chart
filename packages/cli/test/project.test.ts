@@ -8,6 +8,8 @@ import {
   readConfig,
   readPackage,
   requireSupportedFramework,
+  resolveAdapterDirectory,
+  resolveAlias,
 } from '../src/project.js';
 import {
   angularPackage,
@@ -25,6 +27,47 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
+});
+
+test('resolves child paths from their own config while honoring an explicit inherited baseUrl', async () => {
+  const app = join(root, 'apps/site');
+  const child = {
+    extends: '../../tsconfig.base.json',
+    compilerOptions: { paths: { '@/*': ['./src/*'] } },
+  };
+  await put(app, 'tsconfig.json', child);
+  await put(root, 'tsconfig.base.json', {
+    compilerOptions: { paths: { '@/*': ['./shared/*'] } },
+  });
+  await expect(resolveAlias(app, '@/components')).resolves.toBe(
+    'src/components',
+  );
+  await put(root, 'tsconfig.base.json', {
+    compilerOptions: {
+      baseUrl: './apps/site/frontend',
+      paths: { '@/*': ['./shared/*'] },
+    },
+  });
+  await expect(resolveAlias(app, '@/components')).resolves.toBe(
+    'frontend/src/components',
+  );
+});
+
+test('falls back to the workspace directory for a hoisted install and the app for isolated pnpm', async () => {
+  const app = join(root, 'apps/site');
+  await put(root, 'pnpm-workspace.yaml', 'packages: [apps/*]');
+  await project(app, 'next-tailwind');
+  const relative = 'node_modules/@noir-ui/chart-react';
+  await expect(resolveAdapterDirectory(app, 'react', 'npm')).resolves.toBe(
+    join(root, relative),
+  );
+  await expect(resolveAdapterDirectory(app, 'react', 'pnpm')).resolves.toBe(
+    join(app, relative),
+  );
+  await put(root, '.npmrc', 'node-linker=hoisted\n');
+  await expect(resolveAdapterDirectory(app, 'react', 'pnpm')).resolves.toBe(
+    join(root, relative),
+  );
 });
 
 describe('project detection', () => {

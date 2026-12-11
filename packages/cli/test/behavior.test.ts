@@ -2,16 +2,13 @@ import { mkdir, readFile, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import {
-  fileDecision,
-  resolveTarget,
-  themeCss,
-  WritePlan,
-} from '../src/files.js';
+import { fileDecision, resolveTarget, WritePlan } from '../src/files.js';
 import { installPlan } from '../src/install.js';
+import { overlaps } from '../src/ranges.js';
 import { Registry, validateItem } from '../src/registry.js';
 import type { Item } from '../src/registry.js';
 import { defaultRegistry } from '../src/shared.js';
+import { themeCss } from '../src/styles.js';
 import { context, put, reactConfig, temp } from './fixtures.js';
 
 let root: string;
@@ -112,6 +109,43 @@ test('ignores bare shadcn dependencies and rejects non-local plain HTTP', async 
   await expect(
     registry.resolve(['http://registry.example.test/item.json'], 'react'),
   ).rejects.toMatchObject({ code: 4 });
+});
+
+test('rejects an invalid shadcn dependency before suggesting a command', async () => {
+  const warn = vi.fn();
+  await put(
+    root,
+    'react/start.json',
+    source('start', ['avatar and invalid option']),
+  );
+  const registry = new Registry(
+    context(root, { warn }),
+    pathToFileURL(root).href,
+  );
+  await expect(registry.resolve(['start'], 'react')).rejects.toMatchObject({
+    code: 4,
+  });
+  expect(warn).not.toHaveBeenCalled();
+});
+
+test('installs the stable caret dependency over a pinned prerelease', () => {
+  const item = validateItem(
+    { ...source('demo'), dependencies: ['chart@^1.2.0'] },
+    'demo',
+  );
+  expect(
+    installPlan(
+      [item],
+      { dependencies: { chart: '1.3.0-beta.2' } },
+      'npm',
+      () => {},
+    ),
+  ).toEqual([{ manager: 'npm', args: ['install', 'chart@^1.2.0'] }]);
+  expect(overlaps('1.3.0-beta.10', '^1.3.0-beta.2')).toBe(true);
+  expect(overlaps('1.3.0-beta.2', '^1.3.0-beta.10')).toBe(false);
+  expect(overlaps('1.4.0-beta.1', '^1.3.0-beta.2')).toBe(false);
+  expect(overlaps('1.3.0', '^1.3.0-beta.2')).toBe(true);
+  expect(overlaps('1.3.0-beta.2', '^1.3.0-beta.2 || ^2.0.0')).toBe(true);
 });
 
 test('uses the highest package minimum and preserves intersecting or incompatible declared majors', () => {
@@ -276,7 +310,7 @@ test.each(['n', 'y', 'a', 'q'])(
 );
 
 const theme: Item = {
-  ...validateItem(source('test-theme'), 'theme'),
+  ...validateItem(source('chart-theme'), 'theme'),
   cssVars: {
     light: { 'chart-1': 'red', 'chart-2': 'blue' },
     dark: { 'chart-1': 'black' },
@@ -297,6 +331,7 @@ test('keeps colliding CSS values, serializes nested rules and replaces the block
   expect(output).toContain(original);
   expect(output).toContain('--chart-2: blue;');
   expect(output).not.toContain('--chart-1: red;');
+  expect(output).toContain('--chart-1: black;');
   expect(output).toContain(
     '@theme inline {\n  --color-chart-1: var(--chart-1);\n}',
   );
@@ -305,6 +340,43 @@ test('keeps colliding CSS values, serializes nested rules and replaces the block
   );
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('--chart-1'));
   expect(await themeCss(output, [theme], true, ctx)).toBe(output);
+});
+
+test('replaces global palette declarations while preserving chart overrides', async () => {
+  const scope =
+    '.chart-card { --chart-1: orange; }\n.dark .chart-card { --chart-1: cyan; }';
+  const source = `@layer base { :root { --chart-1: green; } .dark, [data-theme="dark"] { --chart-1: grey } }\n${scope}\n`;
+  const ctx = context(root, {
+    yes: false,
+    ask: vi.fn().mockResolvedValue('y'),
+  });
+  const output = await themeCss(source, [theme], false, ctx);
+  expect(output).toContain(scope);
+  expect(output).not.toMatch(/green|grey/);
+  expect(output).toContain('--chart-1: red;');
+  expect(output).toContain('--chart-1: black;');
+});
+
+test('keeps other installed CSS blocks and replaces each item independently', async () => {
+  const ctx = context(root);
+  const installed = await themeCss('', [theme], false, ctx);
+  const badge = {
+    ...validateItem(source('badge'), 'badge'),
+    css: { '.badge': { color: 'blue' } },
+  };
+  const added = await themeCss(installed, [badge], false, ctx);
+  expect(added.startsWith(installed)).toBe(true);
+  expect(added).toContain('/* noir-chart:item:badge:start */');
+  expect(await themeCss(added, [theme], false, ctx)).toBe(added);
+  const updated = await themeCss(
+    added,
+    [{ ...badge, css: { '.badge': { color: 'purple' } } }],
+    false,
+    ctx,
+  );
+  expect(updated.startsWith(installed)).toBe(true);
+  expect(updated).toContain('color: purple;');
+  expect(updated).not.toContain('color: blue;');
 });
 
 test('replaces colliding values only after approval and omits Tailwind mappings for plain CSS', async () => {

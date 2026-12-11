@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { once } from 'node:events';
 import { basename, delimiter, join } from 'node:path';
+import { applyPatch } from 'diff';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   afterAll,
@@ -16,6 +17,84 @@ import {
 } from 'vitest';
 import { buildRegistry } from '../../../scripts/build-registry.mjs';
 import { project, put, reactConfig, reactPackage, temp } from './fixtures.js';
+
+test.each([false, true])(
+  'rejects planned file and directory collisions with dry-run=%s',
+  async (dryRun) => {
+    await addProject();
+    const item = JSON.parse(
+      await readFile(join(publicDir, 'r/react/fixture-panel.json'), 'utf8'),
+    );
+    const file = item.files[0];
+    const parent = '@components/charts/group';
+    item.files.push(
+      { ...file, target: parent },
+      { ...file, target: parent + '/child.tsx' },
+    );
+    await put(root, 'collision.json', item);
+    const result = await cli([
+      'add',
+      './collision.json',
+      '--no-install',
+      ...(dryRun ? ['--dry-run'] : []),
+    ]);
+    expect(result).toMatchObject({
+      code: 4,
+      stderr: expect.stringContaining('Conflicting file targets'),
+    });
+    await expect(stat(join(root, fixtureFile))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  },
+);
+
+test('inserts Tailwind source after a modified multiline import and finds a hoisted adapter', async () => {
+  await put(root, 'package.json', { private: true, workspaces: ['apps/*'] });
+  // The package manager has hoisted the adapter into the workspace root.
+  await put(root, 'node_modules/@noir-ui/chart-react/package.json', {
+    name: '@noir-ui/chart-react',
+  });
+  const app = join(root, 'apps/site');
+  const css = await project(app, 'next-tailwind', {
+    packageManager: 'npm@11.0.0',
+  });
+  const tailwind =
+    '@import "tailwindcss"\n  source("../src;generated") layer(utilities) prefix(tw);';
+  await put(
+    app,
+    css,
+    `/* @import "tailwindcss"; */\n${tailwind}\nbody { margin: 0; }\n`,
+  );
+  const init = () => cli(['init', '--yes', '--no-install'], {}, [], app);
+  expect((await init()).code).toBe(0);
+  const output = await readFile(join(app, css), 'utf8');
+  expect(output).toContain(
+    `${tailwind}\n@source "../../../../node_modules/@noir-ui/chart-react";\nbody`,
+  );
+  expect(
+    JSON.parse(await readFile(join(app, 'noir-chart.json'), 'utf8')).style
+      .tailwind,
+  ).toBe(true);
+  expect((await init()).code).toBe(0);
+  expect(await readFile(join(app, css), 'utf8')).toBe(output);
+});
+
+test('emits a unified patch that round-trips when the last context lines are blank', async () => {
+  await addProject();
+  const source = 'first\nbefore\n\n\n';
+  const local = 'first\nafter\n\n\n';
+  const item = JSON.parse(
+    await readFile(join(publicDir, 'r/react/fixture-panel.json'), 'utf8'),
+  );
+  item.files[0].content = source;
+  await put(root, 'version.json', item);
+  await put(root, fixtureFile, local);
+  const result = await cli(['diff', './version.json', '--check']);
+  expect(result.code).toBe(10);
+  const patch = result.stdout.slice(result.stdout.indexOf('--- registry'));
+  expect(patch.endsWith(' \n \n')).toBe(true);
+  expect(applyPatch(source, patch)).toBe(local);
+});
 
 const bin = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const fixtureFile = 'src/components/charts/fixture-panel.tsx';
@@ -74,6 +153,7 @@ function cli(
   args: string[],
   env: NodeJS.ProcessEnv = {},
   nodeArgs: string[] = [],
+  cwd = root,
 ) {
   return new Promise<{
     code: number | string | null | undefined;
@@ -82,7 +162,7 @@ function cli(
   }>((done) => {
     execFile(
       process.execPath,
-      [...nodeArgs, bin, ...args, '--cwd', root],
+      [...nodeArgs, bin, ...args, '--cwd', cwd],
       {
         env: {
           ...process.env,
@@ -163,7 +243,7 @@ test.each([
       style: { css, tailwind },
     });
     const styles = await readFile(join(root, css), 'utf8');
-    expect(styles).toContain('/* noir-chart:theme:start */');
+    expect(styles).toContain('/* noir-chart:item:fixture-theme:start */');
     expect(styles.includes('@theme inline')).toBe(tailwind);
     if (tailwind) {
       expect(styles).toContain(
