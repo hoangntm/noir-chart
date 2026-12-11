@@ -125,6 +125,77 @@ describe('Cartesian edge-case matrix', () => {
       chart([{ x: 1, a: 2 }], { stack: 'expand' }).valueScale.domain,
     ).toEqual([0, 1]);
   });
+  test('mixed-sign stack hits and navigates both sides of the baseline', () => {
+    const model = chart(
+      [
+        { x: 'Jan', a: 3, b: -1 },
+        { x: 'Feb', a: -5, b: 5 },
+      ],
+      {
+        mark: 'area',
+        stack: 'expand',
+        series: [{ key: 'a' }, { key: 'b' }],
+      },
+    );
+    const [a, b] = model.visibleSeries;
+    for (const [seriesIndex, series] of [a, b].entries()) {
+      for (const { x, y, datumIndex } of series.points) {
+        expect(model.hitIndex.find(x, y)?.point).toMatchObject(
+          focus(datumIndex, seriesIndex),
+        );
+      }
+    }
+    expect(a.points[0].y).toBeLessThan(b.points[0].y);
+    expect(a.points[1].y).toBeGreaterThan(b.points[1].y);
+    const first = navigate(null, 'Home', model.navModel);
+    const along = navigate(first, 'ArrowRight', model.navModel);
+    expect(first).toEqual(focus(0));
+    expect(navigate(first, 'ArrowDown', model.navModel)).toEqual(focus(0, 1));
+    expect(along).toEqual(focus(1));
+    expect(navigate(along, 'ArrowDown', model.navModel)).toEqual(focus(1, 1));
+  });
+  test('expand stacks use axis percentages and raw units in data labels', () => {
+    const rows = [{ x: 'Jan', a: 3, b: 1 }];
+    const options = {
+      mark: 'bar',
+      stack: 'expand',
+      series: [{ key: 'a' }, { key: 'b' }],
+    } as const;
+    const model = chart(rows, options);
+    expect(model.yTicks.at(-1)?.label).toMatch(/^100(?:\.0)?%$/);
+    expect(describeChart({ kind: 'bar', model })).toContain(
+      'Y axis: ' +
+        model.yTicks[0].label +
+        ' to ' +
+        model.yTicks.at(-1)?.label +
+        '.',
+    );
+    expect(dataTableModel({ model }).rows[0].cells).toEqual([
+      'Jan',
+      '3',
+      '1',
+      '4',
+    ]);
+    expect(announcePoint({ model, focus: focus(0) })).toBe(
+      'a, Jan: 3. 1 of 1. Total 4.',
+    );
+    const horizontal = chart(rows, {
+      ...options,
+      orientation: 'horizontal',
+      yFormat: (v) => v * 100 + ' pct',
+      valueFormat: (v) => v + ' units',
+    });
+    expect(horizontal.xTicks.at(-1)?.label).toBe('100 pct');
+    expect(describeChart({ kind: 'bar', model: horizontal })).toContain(
+      'X axis: 0 pct to 100 pct.',
+    );
+    expect(dataTableModel({ model: horizontal }).rows[0].cells).toEqual([
+      'Jan',
+      '3 units',
+      '1 units',
+      '4 units',
+    ]);
+  });
   test('NaN, null, undefined and missing x are gaps, with full table and live position count', () => {
     const model = chart([
       { x: 'Jan', a: 1 },
@@ -196,7 +267,7 @@ describe('Cartesian edge-case matrix', () => {
     ]);
     expect(model.hitIndex.size).toBe(1);
     expect(dataTableModel({ model }).rows[1].cells).toEqual(['b', '-40']);
-    expect(announcePoint({ model, focus: focus(1) })).toContain('-40');
+    expect(announcePoint({ model, focus: focus(1) })).toBe('Alpha, b: -40.');
     expect(model.format.value(-40)).toBe('-40');
     expect(navigate(null, 'Home', model.navModel)).toEqual(focus(2));
     const stacked = chart([{ x: 'a', a: -4, b: 5 }], {
@@ -214,6 +285,29 @@ describe('Cartesian edge-case matrix', () => {
         { xScale: 'log' },
       ).hitIndex.size,
     ).toBe(1);
+  });
+  test('log announcements count navigable points and still read excluded raw values', () => {
+    const model = chart(
+      [
+        { x: 'a', a: 0 },
+        { x: 'b', a: -40 },
+        { x: 'c', a: 10 },
+      ],
+      { yScale: 'log' },
+    );
+    expect(announcePoint({ model, focus: focus(2) })).toBe(
+      'Alpha, c: 10. 1 of 1.',
+    );
+    expect(
+      announcePoint({
+        model,
+        focus: focus(0),
+        messages: {
+          point: ({ position, total, value }) =>
+            value + ' (' + position + '/' + total + ')',
+        },
+      }),
+    ).toBe('0 (0/1)');
   });
   test('0×0 still produces accessible data and finite degenerate scale ranges', () => {
     const model = chart(
@@ -313,6 +407,76 @@ describe('Cartesian edge-case matrix', () => {
 });
 
 describe('layout and accessibility', () => {
+  test('time axes format epoch milliseconds as dates throughout the model', () => {
+    const start = Date.parse('2026-03-04T00:00:00Z');
+    const noon = Date.parse('2026-03-04T15:45:00Z');
+    const rows = [
+      { x: start, a: 1 },
+      { x: noon, a: 2 },
+    ];
+    const model = chart(rows, { xScale: 'time' });
+    expect(model.xValues).toEqual([start, noon]);
+    expect(model.xLabels[0]).toContain('Mar 4, 2026');
+    expect(model.xLabels[1]).toContain('3:45');
+    expect(announcePoint({ model, focus: focus(1) })).toContain(
+      model.xLabels[1],
+    );
+    expect(chart(rows.slice(0, 1), { xScale: 'time' }).xLabels).toEqual([
+      'Mar 4, 2026',
+    ]);
+    const custom = chart(rows, {
+      xScale: 'time',
+      xFormat: (d: Date) => d.toISOString(),
+    });
+    expect(custom.xLabels).toEqual([
+      '2026-03-04T00:00:00.000Z',
+      '2026-03-04T15:45:00.000Z',
+    ]);
+    expect(
+      custom.xTicks.every(
+        (tick) =>
+          tick.value instanceof Date && tick.label === tick.value.toISOString(),
+      ),
+    ).toBe(true);
+    expect(dataTableModel({ model: custom }).rows[1].header).toBe(
+      custom.xLabels[1],
+    );
+  });
+  test('date category labels share formatting for ticks, margins and thinning', () => {
+    const rows = [0, 1, 2, 3].map((month) => ({
+      x: new Date(Date.UTC(2026, month, 1)),
+      a: 2,
+    }));
+    const model = chart(rows, {
+      mark: 'bar',
+      width: 210,
+      xFormat: { month: 'short' },
+    });
+    expect(model.xScale.domain).toEqual(rows.map((row) => row.x.toISOString()));
+    expect(model.xTicks.map(({ label }) => label)).toEqual([
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+    ]);
+    expect(model.xTicks.map(({ value }) => value)).toEqual(model.xScale.domain);
+    expect(describeChart({ kind: 'bar', model })).toContain(
+      '4 categories, Jan to Apr.',
+    );
+    const horizontal = chart(rows, {
+      mark: 'bar',
+      orientation: 'horizontal',
+      xFormat: (d: Date) => 'M' + d.getUTCMonth(),
+      xDomain: rows.map((row) => row.x.toISOString()),
+    });
+    expect(horizontal.yTicks.map(({ label }) => label)).toEqual([
+      'M0',
+      'M1',
+      'M2',
+      'M3',
+    ]);
+    expect(horizontal.margin.left).toBe(12 + estimateTextWidth('M0', 12));
+  });
   test('empty x inference, explicit domains, mixed data and hidden stable styles', () => {
     expect(chart([]).categoryScale.type).toBe('point');
     expect(chart([], { mark: 'bar' }).categoryScale.type).toBe('band');
@@ -564,6 +728,115 @@ const input = {
 type PolarRow = (typeof input.data)[number];
 
 describe('polar layout and accessibility', () => {
+  test('radial rings without drawable paths are absent from hit tests and navigation', () => {
+    const model = createPolarModel({
+      ...input,
+      data: input.data.slice(0, 2),
+      kind: 'radial',
+      width: 30,
+      height: 30,
+    });
+    expect(model.arcs.map((arc) => arc.d)).toEqual(['', '']);
+    expect(model.status).toBe('no-defined');
+    expect(model.hitIndex.size).toBe(0);
+    expect(navigate(null, 'Home', model.navModel)).toBeNull();
+    expect(announcePoint({ model, focus: focus(0) })).toBe('');
+    expect(dataTableModel({ model }).rows).toHaveLength(2);
+  });
+  test('message callbacks replace pie, donut, radial and sparkline descriptions', () => {
+    const pie = createPolarModel({ ...input, hidden: ['d'] });
+    for (const kind of ['pie', 'donut'] as const) {
+      const description = describeChart({
+        kind,
+        title: 'Ventes',
+        model: pie,
+        messages: {
+          chartType: {
+            line: '',
+            area: '',
+            bar: '',
+            pie: 'Camembert',
+            donut: 'Anneau',
+            radial: '',
+            scatter: '',
+            sparkline: '',
+          },
+          pieDescription: ({
+            chartType,
+            count,
+            hidden,
+            total,
+            largest,
+            smallest,
+          }) =>
+            chartType +
+            ' (' +
+            count +
+            '/' +
+            hidden +
+            ') ' +
+            total +
+            ' · ' +
+            largest?.name +
+            ' ' +
+            largest?.percent +
+            ' · ' +
+            smallest?.name +
+            ' ' +
+            smallest?.percent +
+            '.',
+        },
+      });
+      expect(description).toBe(
+        'Ventes. ' +
+          (kind === 'pie' ? 'Camembert' : 'Anneau') +
+          ' (2/1) 8 · b 75% · a 25%.',
+      );
+    }
+    const radial = createPolarModel({ ...input, kind: 'radial', max: 4 });
+    expect(
+      describeChart({
+        kind: 'radial',
+        model: radial,
+        maxSeries: 1,
+        messages: {
+          radialDescription: ({ count, hidden, max, rings }) =>
+            count +
+            ' anneaux (' +
+            hidden +
+            ') · ' +
+            rings
+              .map((r) => r.name + ' ' + r.value + '/' + max + ' ' + r.percent)
+              .join(' · ') +
+            '.',
+        },
+      }),
+    ).toBe('5 anneaux (0) · a 2/4 50%.');
+    expect(
+      describeChart({
+        kind: 'sparkline',
+        title: 'Tendance',
+        model: chart([
+          { x: 'a', a: 4 },
+          { x: 'b', a: 3 },
+        ]),
+        messages: {
+          sparklineDescription: ({ first, last, change }) =>
+            first + ' vers ' + last + ' (' + change + ').',
+        },
+      }),
+    ).toBe('Tendance. 4 vers 3 (-0.25).');
+    expect(
+      describeChart({
+        kind: 'pie',
+        model: createPolarModel({ ...input, data: [] }),
+        messages: {
+          pieDescription: () => 'Filled',
+          noData: 'Sans données.',
+        },
+      }),
+    ).toBe('Pie chart, sans données.');
+  });
   test('pie keeps legend items, visible arcs and raw values in input order', () => {
     const model = createPolarModel({
       ...input,

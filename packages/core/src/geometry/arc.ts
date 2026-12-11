@@ -4,6 +4,7 @@ import type { Coordinate } from '../path/line.js';
 import type { Point } from '../types.js';
 
 export const turn = 2 * Math.PI;
+export const fullTurn = turn - 1e-6;
 const epsilon = 1e-12;
 
 /** Radii, angular bounds and padding for an origin-centered annular sector. */
@@ -88,9 +89,14 @@ function corner(
   const y = inner.y + ny;
   const centerRadius = radius + (outside ? -r : r);
   const perpendicular = x * dy - y * dx;
-  const discriminant = centerRadius ** 2 - perpendicular ** 2;
-  if (discriminant < 0 || centerRadius <= epsilon) return undefined;
-  const along = Math.sqrt(discriminant) - (x * dx + y * dy);
+  const clearance = centerRadius - Math.abs(perpendicular);
+  const tolerance = centerRadius * epsilon;
+  if (clearance < -tolerance || centerRadius <= epsilon) return undefined;
+  const along =
+    (clearance > tolerance
+      ? Math.sqrt(clearance * (centerRadius + Math.abs(perpendicular)))
+      : 0) -
+    (x * dx + y * dy);
   const center = { x: x + dx * along, y: y + dy * along };
   return {
     center,
@@ -104,6 +110,45 @@ function corner(
 
 function angularDelta(a: number, b: number): number {
   return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+}
+
+function cornerArc(
+  c: Corner,
+  fromEdge: boolean,
+  size: number,
+  cw: boolean,
+  f: Coordinate,
+): string {
+  const from = fromEdge ? c.edge : c.circle;
+  const to = fromEdge ? c.circle : c.edge;
+  const ax = from.x - c.center.x;
+  const ay = from.y - c.center.y;
+  const bx = to.x - c.center.x;
+  const by = to.y - c.center.y;
+  const cross = ax * by - ay * bx;
+  const halfTurn =
+    Math.abs(cross) <= size ** 2 * epsilon && ax * bx + ay * by < 0;
+  return renderArc(size, halfTurn || (cw ? cross < 0 : cross > 0), cw, to, f);
+}
+
+export function paddingGap(
+  arc: Pick<
+    ArcOptions,
+    'innerRadius' | 'outerRadius' | 'padAngle' | 'padRadius'
+  >,
+): number {
+  return (
+    (arc.padRadius ?? Math.hypot(arc.innerRadius, arc.outerRadius)) *
+    Math.sin(Math.max(0, arc.padAngle ?? 0) / 2)
+  );
+}
+
+export function paddingInset(
+  gap: number,
+  radius: number,
+  span: number,
+): number {
+  return gap > 0 ? Math.min(span / 2, Math.asin(clamp(gap / radius, 0, 1))) : 0;
 }
 
 function roundEdge(
@@ -159,15 +204,11 @@ export function arcPath(options: ArcOptions): string {
   const cw = end > start;
   const direction = cw ? 1 : -1;
   const f = (value: number) => fmt(value, precision);
-  if (span >= turn - 1e-6)
+  if (span >= fullTurn)
     return circle(hi, start, cw, f) + (lo ? circle(lo, start, !cw, f) : '');
-  const gap =
-    (options.padRadius ?? Math.hypot(lo, hi)) *
-    Math.sin(Math.max(0, options.padAngle ?? 0) / 2);
-  const inset = (radius: number) =>
-    gap > 0 ? Math.min(span / 2, Math.asin(clamp(gap / radius, 0, 1))) : 0;
-  const i = direction * inset(lo);
-  const o = direction * inset(hi);
+  const gap = paddingGap({ ...options, innerRadius: lo, outerRadius: hi });
+  const i = direction * paddingInset(gap, lo, span);
+  const o = direction * paddingInset(gap, hi, span);
   const inner = [polar(lo, start + i), polar(lo, end - i)] as const;
   const outer = [polar(hi, start + o), polar(hi, end - o)] as const;
   const r = Math.min(options.cornerRadius ?? 0, (hi - lo) / 2);
@@ -182,18 +223,18 @@ export function arcPath(options: ArcOptions): string {
   const p = (point: Point) => pair(point.x, point.y, f);
   let d = 'M' + p(out ? out.first.edge : outer[0]);
   if (out) {
-    d += renderArc(out.size, false, cw, out.first.circle, f);
+    d += cornerArc(out.first, true, out.size, cw, f);
     if (out.span > 1e-8)
       d += renderArc(hi, out.span > Math.PI, cw, out.last.circle, f);
-    d += renderArc(out.size, false, cw, out.last.edge, f);
+    d += cornerArc(out.last, false, out.size, cw, f);
   } else if (span > 2 * Math.abs(o))
     d += renderArc(hi, span - 2 * Math.abs(o) > Math.PI, cw, outer[1], f);
   d += 'L' + p(inside ? inside.last.edge : inner[1]);
   if (inside) {
-    d += renderArc(inside.size, false, cw, inside.last.circle, f);
+    d += cornerArc(inside.last, true, inside.size, cw, f);
     if (inside.span > 1e-8)
       d += renderArc(lo, inside.span > Math.PI, !cw, inside.first.circle, f);
-    d += renderArc(inside.size, false, cw, inside.first.edge, f);
+    d += cornerArc(inside.first, false, inside.size, cw, f);
   } else if (lo && span > 2 * Math.abs(i))
     d += renderArc(lo, span - 2 * Math.abs(i) > Math.PI, !cw, inner[0], f);
   return d + 'Z';

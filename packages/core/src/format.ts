@@ -258,6 +258,29 @@ export interface ChartMessages {
     maxAt: string;
     trend: 'increasing' | 'decreasing' | 'flat' | 'mixed';
   }) => string;
+  /** Replace the description of a pie or donut after its optional title. */
+  pieDescription?: (p: {
+    chartType: string;
+    count: number;
+    hidden: number;
+    total: string;
+    largest?: { name: string; percent: string };
+    smallest?: { name: string; percent: string };
+  }) => string;
+  /** Replace the description of a radial chart after its optional title. */
+  radialDescription?: (r: {
+    chartType: string;
+    count: number;
+    hidden: number;
+    max: string;
+    rings: readonly { name: string; value: string; percent: string }[];
+  }) => string;
+  /** Replace the sparkline trend description after its optional title. */
+  sparklineDescription?: (s: {
+    first: string;
+    last: string;
+    change?: number;
+  }) => string;
   point: (p: {
     series: string;
     x: string;
@@ -321,11 +344,8 @@ export const defaultMessages: ChartMessages = {
     (x ? ', ' + x : '') +
     ': ' +
     value +
-    '. ' +
-    position +
-    ' of ' +
-    total +
     '.' +
+    (position ? ' ' + position + ' of ' + total + '.' : '') +
     (extra ? ' ' + extra : ''),
   keyboardHint: 'Use arrow keys to explore data points.',
   showTable: 'Show data table',

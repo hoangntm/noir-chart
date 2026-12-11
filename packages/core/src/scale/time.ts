@@ -101,24 +101,50 @@ function remainder(n: number, size: number): number {
   return ((n % size) + size) % size;
 }
 
+function localClock(date: Date): number {
+  return (
+    date.getHours() * hour +
+    date.getMinutes() * minute +
+    date.getSeconds() * second +
+    date.getMilliseconds()
+  );
+}
+
+function localSubdayBoundary(
+  ms: number,
+  duration: number,
+  forward: boolean,
+): number {
+  const date = new Date(ms);
+  const clock = localClock(date);
+  if (forward) {
+    // Retain aligned repeated times when the clocks move backward.
+    const next = localClock(new Date(ms + duration));
+    if (next <= clock && next % duration === 0) return ms + duration;
+  }
+  let target = clock - (clock % duration) + (forward ? duration : 0);
+  for (;;) {
+    const wall = remainder(target, day);
+    const sameOffset = ms + target - clock;
+    date.setTime(sameOffset);
+    if (localClock(date) === wall) return sameOffset;
+    date.setTime(ms);
+    const boundary = date.setHours(0, 0, 0, target);
+    if (!Number.isFinite(boundary)) return boundary;
+    if (localClock(date) === wall && (forward ? boundary > ms : boundary <= ms))
+      return boundary;
+    // Date normalizes skipped wall times into the gap's far side. Try the next slot.
+    target += forward ? duration : -duration;
+  }
+}
+
 function floorTime(ms: number, interval: Interval, local: boolean): number {
   const [unit, step, duration] = interval;
-  if ((!local && duration <= hour) || duration < minute)
-    return Math.floor(ms / duration) * duration;
+  if (duration < day)
+    return local && duration >= minute
+      ? localSubdayBoundary(ms, duration, false)
+      : Math.floor(ms / duration) * duration;
   const d = new Date(ms);
-  if (local && duration <= hour) {
-    const offset = d.getTimezoneOffset() * minute;
-    return Math.floor((ms - offset) / duration) * duration + offset;
-  }
-  if (unit === 'hour') {
-    const h = local ? d.getHours() : d.getUTCHours();
-    return d[local ? 'setHours' : 'setUTCHours'](
-      h - remainder(h, step),
-      0,
-      0,
-      0,
-    );
-  }
   const date = local ? d.getDate() : d.getUTCDate();
   const weekday = local ? d.getDay() : d.getUTCDay();
   const m = local ? d.getMonth() : d.getUTCMonth();
@@ -136,12 +162,12 @@ function floorTime(ms: number, interval: Interval, local: boolean): number {
 
 function nextTime(ms: number, interval: Interval, local: boolean): number {
   const [unit, step, duration] = interval;
-  if (duration <= hour) return ms + duration;
+  if (duration < day)
+    return local && duration >= minute
+      ? localSubdayBoundary(ms, duration, true)
+      : ms + duration;
   const d = new Date(ms);
-  if (unit === 'hour') {
-    if (local) d.setHours(d.getHours() + step, 0, 0, 0);
-    else return ms + duration;
-  } else if (unit === 'year') {
+  if (unit === 'year') {
     if (local) d.setFullYear(d.getFullYear() + step, 0, 1);
     else d.setUTCFullYear(d.getUTCFullYear() + step, 0, 1);
   } else if (unit === 'month') {
@@ -157,7 +183,7 @@ function nextTime(ms: number, interval: Interval, local: boolean): number {
       d[local ? 'setDate' : 'setUTCDate'](date - remainder(date - 1, step));
     }
   }
-  if (unit !== 'hour') d[local ? 'setHours' : 'setUTCHours'](0, 0, 0, 0);
+  d[local ? 'setHours' : 'setUTCHours'](0, 0, 0, 0);
   return +d;
 }
 

@@ -472,4 +472,53 @@ describe('time scales', () => {
       else process.env.TZ = savedZone;
     }
   });
+  test.each([
+    {
+      zone: 'Europe/Athens',
+      month: 2,
+      day: 30,
+      end: 12,
+      count: 4,
+      hours: [0, 6, 9, 12],
+    },
+    {
+      zone: 'Australia/Lord_Howe',
+      month: 9,
+      day: 5,
+      end: 6,
+      count: 6,
+      hours: [0, 1, 3, 4, 5, 6],
+    },
+    {
+      zone: 'Australia/Lord_Howe',
+      month: 3,
+      day: 6,
+      end: 5,
+      count: 5,
+      hours: [0, 1, 2, 3, 4, 5],
+    },
+  ])(
+    'local hour ticks stay on wall-clock boundaries in $zone on day $day',
+    ({ zone, month, day, end, count, hours }) => {
+      const savedZone = process.env.TZ;
+      process.env.TZ = zone;
+      try {
+        const domain = [
+          new Date(2025, month, day),
+          new Date(2025, month, day, end),
+        ] as const;
+        const ticks = createTimeScale({
+          domain,
+          range,
+          timeZone: 'local',
+        }).ticks(count);
+        expect(
+          ticks.map((tick) => [tick.getHours(), tick.getMinutes()]),
+        ).toEqual(hours.map((hour) => [hour, 0]));
+      } finally {
+        if (savedZone === undefined) delete process.env.TZ;
+        else process.env.TZ = savedZone;
+      }
+    },
+  );
 });

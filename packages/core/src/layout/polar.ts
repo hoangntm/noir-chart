@@ -113,21 +113,20 @@ export function createPolarModel<T>(input: PolarModelInput<T>): PolarModel {
   const arcs = radial
     ? radialBars(visible, options)
     : pieArcs(visible, options);
+  const isDefined = (s: number, i: number) => s === 0 && !zero && !!arcs[i]?.d;
   const hitIndex = createHitIndex(
-    zero
-      ? []
-      : arcs.flatMap((arc) =>
-          arc.fraction > 0 && arc.d !== ''
-            ? [
-                {
-                  datumIndex: arc.index,
-                  seriesIndex: 0,
-                  x: q(center.x + arc.centroid.x),
-                  y: q(center.y + arc.centroid.y),
-                },
-              ]
-            : [],
-        ),
+    arcs.flatMap((arc) =>
+      isDefined(0, arc.index)
+        ? [
+            {
+              datumIndex: arc.index,
+              seriesIndex: 0,
+              x: q(center.x + arc.centroid.x),
+              y: q(center.y + arc.centroid.y),
+            },
+          ]
+        : [],
+    ),
     { mode: 'radial', arcs, center },
   );
   const model: PolarModel = {
@@ -136,15 +135,12 @@ export function createPolarModel<T>(input: PolarModelInput<T>): PolarModel {
     center,
     outerRadius,
     innerRadius,
-    status: chartStatus(zero, data.length, visible.length, largest > 0),
+    status: chartStatus(zero, data.length, visible.length, hitIndex.size > 0),
     items,
     arcs,
     total,
     hitIndex,
-    navModel: polarNavModel(
-      arcs.length,
-      (s, i) => s === 0 && (arcs[i]?.fraction ?? 0) > 0,
-    ),
+    navModel: polarNavModel(arcs.length, isDefined),
     format: {
       value: createNumberFormatter(input.valueFormat, input),
       percent: createNumberFormatter({ style: 'percent' }, input),

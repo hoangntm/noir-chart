@@ -271,12 +271,13 @@ function ticks(
   format: NumberFormat | DateFormat | undefined,
   context: FormatContext,
   precision: number,
+  formatCategory: (value: BandKey) => string,
 ): Tick[] {
   const q = (value: number) => roundTo(value, precision);
   if (discrete(scale))
     return scale.ticks().map((value) => ({
       value,
-      label: formatTick(value, format, context),
+      label: formatCategory(value),
       position: q(scale.center(value)),
     }));
   if (scale.type === 'time')
@@ -285,16 +286,27 @@ function ticks(
       label: formatTick(value, format, { ...context, interval }),
       position: q(scale.map(value)),
     }));
-  const step = scale.type === 'linear' ? scale.tickStep(count) : undefined;
-  const label = createNumberFormatter(format as NumberFormat, {
-    ...context,
-    step,
-  });
+  const label = numberTickFormatter(
+    scale,
+    count,
+    format as NumberFormat,
+    context,
+  );
   return scale.ticks(count).map((value) => ({
     value,
     label: label(value),
     position: q(scale.map(value)),
   }));
+}
+
+function numberTickFormatter(
+  scale: LinearScale | LogScale,
+  count: number,
+  format: NumberFormat | undefined,
+  context: FormatContext,
+) {
+  const step = scale.type === 'linear' ? scale.tickStep(count) : undefined;
+  return createNumberFormatter(format, { ...context, step });
 }
 
 function maxWidth(labels: readonly Tick[], fontSize: number): number {
@@ -375,6 +387,48 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
             : 'point'));
   const ytype = input.yScale ?? 'linear';
   const context = { locale, timeZone };
+  const categoryDates = new Map<string, Date>();
+  if (xtype === 'band' || xtype === 'point') {
+    for (const values of [xValues, input.xDomain ?? []])
+      for (const value of values)
+        if (value instanceof Date)
+          categoryDates.set(value.toISOString(), value);
+  }
+  const asDate = (v: Maybe<XValue>) =>
+    v instanceof Date
+      ? v
+      : xtype === 'time' && typeof v === 'number'
+        ? new Date(v)
+        : undefined;
+  const numberX = createNumberFormatter(input.xFormat as NumberFormat, context);
+  const xDateFormat = input.xFormat as DateFormat | undefined;
+  const zone =
+    (xDateFormat as DateFormatSpec | undefined)?.timeZone ?? timeZone;
+  const withTime =
+    typeof xDateFormat !== 'function' &&
+    !hasDateFields(xDateFormat ?? {}) &&
+    xValues.some((v) => {
+      const date = asDate(v);
+      return date && Number.isFinite(+date) && hasTime(date, zone);
+    });
+  const dateX = createDateFormatter(
+    withTime
+      ? {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          ...(xDateFormat as DateFormatSpec),
+        }
+      : xDateFormat,
+    context,
+  );
+  const formatX = (v: Maybe<XValue>) => {
+    const date = typeof v === 'string' ? categoryDates.get(v) : asDate(v);
+    return date
+      ? dateX(date)
+      : typeof v === 'string'
+        ? v
+        : numberX(v as Maybe<number>);
+  };
 
   function category(range: readonly [number, number]): AnyScale {
     if (xtype === 'band' || xtype === 'point') {
@@ -430,9 +484,8 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
       ? createLogScale({ domain, range })
       : createLinearScale({ domain, range });
   }
-  const yFormat =
-    input.yFormat ??
-    (input.stack === 'expand' ? { style: 'percent' } : undefined);
+  const expand = input.stack === 'expand';
+  const yFormat = input.yFormat ?? (expand ? { style: 'percent' } : undefined);
   const sample = horizontal ? category([0, 1]) : numeric([1, 0]);
   const sampleTicks =
     axes.left || axes.right
@@ -442,6 +495,7 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
           horizontal ? input.xFormat : yFormat,
           context,
           precision,
+          formatX,
         )
       : [];
   const verticalLabel = Math.min(120, maxWidth(sampleTicks, fontSize) + 12);
@@ -468,38 +522,32 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
   const xScale = horizontal ? valueScale : categoryScale;
   const yScale = horizontal ? categoryScale : valueScale;
   const catTicks = thin(
-    ticks(categoryScale, xTickCount, input.xFormat, context, precision),
+    ticks(
+      categoryScale,
+      xTickCount,
+      input.xFormat,
+      context,
+      precision,
+      formatX,
+    ),
     categoryScale,
     fontSize,
   );
-  const valTicks = ticks(valueScale, yTickCount, yFormat, context, precision);
+  const valTicks = ticks(
+    valueScale,
+    yTickCount,
+    yFormat,
+    context,
+    precision,
+    formatX,
+  );
   const baselineValue = clamp(ytype === 'log' ? domain[0] : 0, ...domain);
   const baseline = valueScale.map(baselineValue);
 
-  const numberX = createNumberFormatter(input.xFormat as NumberFormat, context);
-  const xDateFormat = input.xFormat as DateFormat | undefined;
-  const zone =
-    (xDateFormat as DateFormatSpec | undefined)?.timeZone ?? timeZone;
-  const withTime =
-    typeof xDateFormat !== 'function' &&
-    !hasDateFields(xDateFormat ?? {}) &&
-    xValues.some((v) => v instanceof Date && hasTime(v, zone));
-  const dateX = createDateFormatter(
-    withTime
-      ? {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-          ...(xDateFormat as DateFormatSpec),
-        }
-      : xDateFormat,
-    context,
-  );
-  const formatX = (v: Maybe<XValue>) =>
-    typeof v === 'string' ? v : v instanceof Date ? dateX(v) : numberX(v);
   const xLabels = xValues.map(formatX);
   const categoryPixels = xValues.map((v) => scaledX(categoryScale, v));
   const chartFormat = createNumberFormatter(
-    input.valueFormat ?? yFormat,
+    input.valueFormat ?? (expand ? undefined : input.yFormat),
     context,
   );
   const hits: HitPoint[] = [];
@@ -601,5 +649,10 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
         ),
     },
   };
-  return Object.defineProperty(model, 'mark', { value: mark });
+  return Object.defineProperties(model, {
+    mark: { value: mark },
+    formatY: {
+      value: numberTickFormatter(valueScale, yTickCount, yFormat, context),
+    },
+  });
 }

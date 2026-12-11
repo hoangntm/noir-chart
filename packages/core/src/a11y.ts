@@ -41,7 +41,9 @@ function axisDescription(
   const format = category
     ? model.format.x
     : (v: typeof first) =>
-        typeof v === 'number' ? model.format.value(v) : formatTick(v);
+        'formatY' in model && typeof model.formatY === 'function'
+          ? model.formatY(v)
+          : model.format.value(v as number);
   const axisTitle = axis.toUpperCase() + ' axis';
   const from =
     (label ? label + ', ' : '') +
@@ -86,30 +88,37 @@ export function describeChart({
     const hidden = model.items.filter((item) => item.hidden).length;
     const suffix = hidden ? ' (' + hidden + ' ' + m.hidden + ')' : '';
     if (kind === 'radial') {
-      const max =
+      const radialMax =
         'radialMax' in model && typeof model.radialMax === 'number'
           ? model.radialMax
           : model.arcs.reduce(
               (largest, arc) => Math.max(largest, arc.value ?? 0),
               0,
             );
-      const rings = model.arcs
-        .slice(0, maxSeries)
-        .map(
-          (arc) =>
-            String(arc.key) +
-            ': ' +
-            model.format.value(arc.value) +
-            ' of ' +
-            model.format.value(max) +
-            ' (' +
-            model.format.percent(arc.fraction) +
-            ').',
-        );
-      return [
-        prefix + type + ', ' + model.arcs.length + ' rings' + suffix + '.',
-        ...rings,
-      ].join(' ');
+      const max = model.format.value(radialMax);
+      const count = model.arcs.length;
+      const rings = model.arcs.slice(0, maxSeries).map((arc) => ({
+        name: String(arc.key),
+        value: model.format.value(arc.value),
+        percent: model.format.percent(arc.fraction),
+      }));
+      return (
+        prefix +
+        (m.radialDescription?.({
+          chartType: type,
+          count,
+          hidden,
+          max,
+          rings,
+        }) ??
+          [
+            type + ', ' + count + ' rings' + suffix + '.',
+            ...rings.map(
+              ({ name, value, percent }) =>
+                name + ': ' + value + ' of ' + max + ' (' + percent + ').',
+            ),
+          ].join(' '))
+      );
     }
     const positive = model.arcs.filter((arc) => arc.fraction > 0);
     let largest = positive[0];
@@ -118,32 +127,36 @@ export function describeChart({
       if (arc.fraction > largest.fraction) largest = arc;
       if (arc.fraction < smallest.fraction) smallest = arc;
     }
+    const label = (arc: (typeof positive)[number] | undefined) =>
+      arc && {
+        name: String(arc.key),
+        percent: model.format.percent(arc.fraction),
+      };
+    const high = label(largest);
+    const low = label(smallest);
+    const total = model.format.value(model.total);
     return (
       prefix +
-      type +
-      ', ' +
-      positive.length +
-      ' slices' +
-      suffix +
-      ', ' +
-      m.total.toLowerCase() +
-      ' ' +
-      model.format.value(model.total) +
-      '.' +
-      (largest
-        ? ' Largest: ' +
-          String(largest.key) +
+      (m.pieDescription?.({
+        chartType: type,
+        count: positive.length,
+        hidden,
+        total,
+        largest: high,
+        smallest: low,
+      }) ??
+        type +
+          ', ' +
+          positive.length +
+          ' slices' +
+          suffix +
+          ', ' +
+          m.total.toLowerCase() +
           ' ' +
-          model.format.percent(largest.fraction) +
-          '.'
-        : '') +
-      (smallest
-        ? ' Smallest: ' +
-          String(smallest.key) +
-          ' ' +
-          model.format.percent(smallest.fraction) +
-          '.'
-        : '')
+          total +
+          '.' +
+          (high ? ' Largest: ' + high.name + ' ' + high.percent + '.' : '') +
+          (low ? ' Smallest: ' + low.name + ' ' + low.percent + '.' : ''))
     );
   }
   const visible = model.visibleSeries;
@@ -151,14 +164,20 @@ export function describeChart({
     const { stats, format } = visible[0];
     const { first, last } = stats;
     const change =
-      first && last !== null ? (last - first) / Math.abs(first) : 0;
+      first && last !== null ? (last - first) / Math.abs(first) : undefined;
+    const start = format(first);
+    const end = format(last);
+    if (m.sparklineDescription)
+      return (
+        prefix + m.sparklineDescription({ first: start, last: end, change })
+      );
     return (
       prefix +
       'Trend from ' +
-      format(first) +
+      start +
       ' to ' +
-      format(last) +
-      (first
+      end +
+      (change !== undefined
         ? ', ' +
           (change < 0 ? 'down ' : 'up ') +
           formatTick(Math.abs(change), { style: 'percent' })
@@ -242,8 +261,8 @@ export function announcePoint({
   const { seriesIndex, datumIndex } = focus;
   if ('arcs' in model) {
     const arc = model.arcs[datumIndex];
-    if (seriesIndex !== 0 || !arc || arc.fraction <= 0) return '';
-    const defined = model.arcs.filter((a) => a.fraction > 0);
+    if (!arc || !model.navModel.isDefined(seriesIndex, datumIndex)) return '';
+    const defined = model.arcs.filter((_, i) => model.navModel.isDefined(0, i));
     return m.point({
       series: String(arc.key),
       x: '',
@@ -260,10 +279,11 @@ export function announcePoint({
   if (!series || !meaningful(series, datumIndex, model)) return '';
   let position = 0;
   let total = 0;
+  const navigable = model.navModel.isDefined(seriesIndex, datumIndex);
   for (let i = 0; i < series.points.length; i++) {
-    if (!meaningful(series, i, model)) continue;
+    if (!model.navModel.isDefined(seriesIndex, i)) continue;
     total++;
-    if (i <= datumIndex) position++;
+    if (navigable && i <= datumIndex) position++;
   }
   return m.point({
     series: series.label,

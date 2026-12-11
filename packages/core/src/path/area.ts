@@ -1,6 +1,6 @@
 import { fmt, toNumber } from '../number.js';
 import type { Accessor, Curve } from '../types.js';
-import { linePathFromPoints, lineSegments, pair, trace } from './line.js';
+import { linePath, lineSegments, pair, trace } from './line.js';
 
 /** Top and baseline accessors and drawing options for an area. */
 export interface AreaOptions<T> {
@@ -39,6 +39,12 @@ export function areaPath<T>(
   options: AreaOptions<T>,
 ): string {
   const { curve = 'linear', precision = 2 } = options;
+  const reverseCurve =
+    curve === 'step-before'
+      ? 'step-after'
+      : curve === 'step-after'
+        ? 'step-before'
+        : curve;
   const { top, baseline } = areaSegments(data, options);
   const f = (v: number) => fmt(v, precision);
   let path = '';
@@ -54,20 +60,16 @@ export function areaPath<T>(
       trace(segment, curve, f) +
       'L' +
       pair(last.x, last.y, f) +
-      trace(bottom, curve, f, true) +
+      trace(bottom, reverseCurve, f, true) +
       'Z';
   }
   return path;
 }
 
-/** Draw only the top edge of an area, using the same gaps as its fill. */
+/** Draw the top edge with the same definedness as a line over x and y1. */
 export function areaTopPath<T>(
   data: readonly T[],
   options: AreaOptions<T>,
 ): string {
-  return linePathFromPoints(
-    areaSegments(data, options).top,
-    options.curve,
-    options.precision,
-  );
+  return linePath(data, { ...options, y: options.y1 });
 }

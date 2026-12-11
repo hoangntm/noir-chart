@@ -204,6 +204,37 @@ describe('hit index edge-case matrix', () => {
       createHitIndex([p(0, 0)], { mode: 'radial' }).find(0, 0),
     ).toBeUndefined();
   });
+  test.each([1, -1])(
+    'donut hit testing respects the padding at each radius (direction %i)',
+    (direction) => {
+      const input = {
+        data: [
+          { name: 'one', value: 1 },
+          { name: 'two', value: 1 },
+        ],
+        value: 'value',
+        name: 'name',
+        kind: 'pie',
+        width: 120,
+        height: 120,
+        innerRadius: 0.5,
+        padAngle: 0.2,
+        endAngle: direction * 2 * Math.PI,
+      } as const;
+      const model = createPolarModel(input);
+      const find = (radius: number, angle: number) =>
+        model.hitIndex.find(
+          60 + radius * Math.sin(angle * direction),
+          60 - radius * Math.cos(angle * direction),
+        );
+      expect(find(40, 0)).toBeUndefined();
+      expect(find(30, 0.15)).toBeUndefined();
+      expect(find(48, 0.15)?.datumIndex).toBe(0);
+      expect(find(40, -0.2)?.datumIndex).toBe(1);
+      const full = createPolarModel({ ...input, data: input.data.slice(0, 1) });
+      expect(full.hitIndex.find(60, 20)?.datumIndex).toBe(0);
+    },
+  );
 });
 
 describe('navigate edge-case matrix', () => {

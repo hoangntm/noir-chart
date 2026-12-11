@@ -138,7 +138,28 @@ describe('line and area edge-case matrix', () => {
     expect(areaPath(data, { ...bands, connectNulls: true })).toBe(
       'M0,1L5,3L5,0L0,0Z',
     );
-    expect(areaTopPath(data, bands)).toBe('M0,1ZM5,3Z');
+    expect(areaTopPath(data, bands)).toBe('M0,1ZM2,2ZM5,3Z');
+  });
+  test.each([
+    ['step-before', 'M0,4V7H3L3,5H0V2Z'],
+    ['step-after', 'M0,4H3V7L3,5V2H0Z'],
+  ] as const)(
+    'area %s aligns the steps on its parallel edges',
+    (curve, expected) => {
+      expect(
+        areaPath([point(0, 4), point(3, 7)], {
+          ...area,
+          curve,
+          y0: (p) => p.y - 2,
+        }),
+      ).toBe(expected);
+    },
+  );
+  test('area top stroke matches a line when the baseline is missing', () => {
+    const data = [point(0, 4), point(1, 5), point(2, 6)];
+    const options = { ...area, y0: (p: Point) => (p.x === 1 ? NaN : 0) };
+    expect(areaPath(data, options)).toBe('M0,4L0,0ZM2,6L2,0Z');
+    expect(areaTopPath(data, options)).toBe(linePath(data, line));
   });
   test('infinities and non-numeric strings are undefined', () => {
     const raw = [Infinity, 'invalid', -Infinity, '2', 3];
@@ -777,6 +798,25 @@ describe('polar edge-case matrix and D3 geometry oracle', () => {
         expect(Math.abs(actual[i] - expected[i])).toBeLessThanOrEqual(0.01);
     },
   );
+  test('large rounded corner sweeps match d3 on a sector over half a turn', () => {
+    const options = {
+      innerRadius: 0,
+      outerRadius: 40,
+      startAngle: 0.3,
+      endAngle: 4,
+      cornerRadius: 25,
+      precision: 6,
+    };
+    const ref = d3Arc<ArcOptions>()
+      .innerRadius(0)
+      .outerRadius(40)
+      .startAngle(0.3)
+      .endAngle(4)
+      .cornerRadius(25)
+      .digits(6)(options);
+    expect(arcPath(options)).toBe(ref);
+    expect(arcPath(options).match(/A20,20,0,1,1/g)).toHaveLength(2);
+  });
   test('padding collapse and tight rounded corners produce valid paths', () => {
     const options = {
       innerRadius: 18,
