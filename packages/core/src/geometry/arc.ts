@@ -1,0 +1,210 @@
+import { clamp, fmt, roundTo } from '../number.js';
+import { pair } from '../path/line.js';
+import type { Coordinate } from '../path/line.js';
+import type { Point } from '../types.js';
+
+export const turn = 2 * Math.PI;
+const epsilon = 1e-12;
+
+/** Radii, angular bounds and padding for an origin-centered annular sector. */
+export interface ArcOptions {
+  innerRadius: number;
+  outerRadius: number;
+  startAngle: number;
+  endAngle: number;
+  padAngle?: number;
+  padRadius?: number;
+  cornerRadius?: number;
+  precision?: number;
+}
+
+function polar(r: number, a: number): Point {
+  return { x: r * Math.sin(a), y: -r * Math.cos(a) };
+}
+
+function bearing(p: Point): number {
+  return Math.atan2(p.x, -p.y);
+}
+
+function renderArc(
+  r: number,
+  large: boolean,
+  sweep: boolean,
+  point: Point,
+  f: Coordinate,
+): string {
+  const rad = f(r);
+  return (
+    'A' +
+    rad +
+    ',' +
+    rad +
+    ',0,' +
+    +large +
+    ',' +
+    +sweep +
+    ',' +
+    pair(point.x, point.y, f)
+  );
+}
+
+function circle(
+  r: number,
+  angle: number,
+  sweep: boolean,
+  f: Coordinate,
+): string {
+  const start = polar(r, angle);
+  return (
+    'M' +
+    pair(start.x, start.y, f) +
+    renderArc(r, false, sweep, { x: -start.x, y: -start.y }, f) +
+    renderArc(r, false, sweep, start, f) +
+    'Z'
+  );
+}
+
+interface Corner {
+  edge: Point;
+  circle: Point;
+  center: Point;
+}
+
+function corner(
+  inner: Point,
+  outer: Point,
+  radius: number,
+  r: number,
+  outside: boolean,
+  side: number,
+): Corner | undefined {
+  const length = Math.hypot(outer.x - inner.x, outer.y - inner.y);
+  if (length <= epsilon) return undefined;
+  const dx = (outer.x - inner.x) / length;
+  const dy = (outer.y - inner.y) / length;
+  const nx = -dy * side * r;
+  const ny = dx * side * r;
+  const x = inner.x + nx;
+  const y = inner.y + ny;
+  const centerRadius = radius + (outside ? -r : r);
+  const perpendicular = x * dy - y * dx;
+  const discriminant = centerRadius ** 2 - perpendicular ** 2;
+  if (discriminant < 0 || centerRadius <= epsilon) return undefined;
+  const along = Math.sqrt(discriminant) - (x * dx + y * dy);
+  const center = { x: x + dx * along, y: y + dy * along };
+  return {
+    center,
+    edge: { x: center.x - nx, y: center.y - ny },
+    circle: {
+      x: (center.x * radius) / centerRadius,
+      y: (center.y * radius) / centerRadius,
+    },
+  };
+}
+
+function angularDelta(a: number, b: number): number {
+  return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+}
+
+function roundEdge(
+  inner: readonly [Point, Point],
+  outer: readonly [Point, Point],
+  radius: number,
+  r: number,
+  outside: boolean,
+  a: number,
+  b: number,
+  direction: number,
+) {
+  const edge = outside ? outer : inner;
+  if (radius <= epsilon || Math.abs(b - a) <= epsilon) return undefined;
+  function fit(size: number) {
+    const first = corner(inner[0], outer[0], radius, size, outside, direction);
+    const last = corner(inner[1], outer[1], radius, size, outside, -direction);
+    if (!first || !last) return undefined;
+    const span =
+      Math.abs(b - a) -
+      direction *
+        (angularDelta(bearing(first.circle), bearing(edge[0])) +
+          angularDelta(bearing(edge[1]), bearing(last.circle)));
+    if (span < -epsilon) return undefined;
+    return { first, last, size, span };
+  }
+
+  const full = fit(r);
+  if (full) return full;
+  let lo = 0;
+  let hi = r;
+  let best: ReturnType<typeof fit>;
+  // Find the largest corner whose tangent points do not cross on the circular edge.
+  for (let i = 0; i < 36; i++) {
+    const mid = (lo + hi) / 2;
+    const candidate = fit(mid);
+    if (candidate) {
+      lo = mid;
+      best = candidate;
+    } else hi = mid;
+  }
+  return best;
+}
+
+/** Draw a padded annular sector with optional circular corners. */
+export function arcPath(options: ArcOptions): string {
+  const { startAngle: start, endAngle: end, precision = 2 } = options;
+  const hi = Math.max(options.outerRadius, options.innerRadius);
+  const lo = Math.max(0, Math.min(options.outerRadius, options.innerRadius));
+  const span = Math.abs(end - start);
+  if (!Number.isFinite(hi) || !Number.isFinite(span) || hi <= 0 || span === 0)
+    return '';
+  const cw = end > start;
+  const direction = cw ? 1 : -1;
+  const f = (value: number) => fmt(value, precision);
+  if (span >= turn - 1e-6)
+    return circle(hi, start, cw, f) + (lo ? circle(lo, start, !cw, f) : '');
+  const gap =
+    (options.padRadius ?? Math.hypot(lo, hi)) *
+    Math.sin(Math.max(0, options.padAngle ?? 0) / 2);
+  const inset = (radius: number) =>
+    gap > 0 ? Math.min(span / 2, Math.asin(clamp(gap / radius, 0, 1))) : 0;
+  const i = direction * inset(lo);
+  const o = direction * inset(hi);
+  const inner = [polar(lo, start + i), polar(lo, end - i)] as const;
+  const outer = [polar(hi, start + o), polar(hi, end - o)] as const;
+  const r = Math.min(options.cornerRadius ?? 0, (hi - lo) / 2);
+  const out =
+    r > 0
+      ? roundEdge(inner, outer, hi, r, true, start + o, end - o, direction)
+      : undefined;
+  const inside =
+    r > 0
+      ? roundEdge(inner, outer, lo, r, false, start + i, end - i, direction)
+      : undefined;
+  const p = (point: Point) => pair(point.x, point.y, f);
+  let d = 'M' + p(out ? out.first.edge : outer[0]);
+  if (out) {
+    d += renderArc(out.size, false, cw, out.first.circle, f);
+    if (out.span > 1e-8)
+      d += renderArc(hi, out.span > Math.PI, cw, out.last.circle, f);
+    d += renderArc(out.size, false, cw, out.last.edge, f);
+  } else if (span > 2 * Math.abs(o))
+    d += renderArc(hi, span - 2 * Math.abs(o) > Math.PI, cw, outer[1], f);
+  d += 'L' + p(inside ? inside.last.edge : inner[1]);
+  if (inside) {
+    d += renderArc(inside.size, false, cw, inside.last.circle, f);
+    if (inside.span > 1e-8)
+      d += renderArc(lo, inside.span > Math.PI, !cw, inside.first.circle, f);
+    d += renderArc(inside.size, false, cw, inside.first.edge, f);
+  } else if (lo && span > 2 * Math.abs(i))
+    d += renderArc(lo, span - 2 * Math.abs(i) > Math.PI, !cw, inner[0], f);
+  return d + 'Z';
+}
+
+/** Compute the midpoint of the angular and radial bounds, rounded to SVG precision. */
+export function arcCentroid(options: ArcOptions): Point {
+  const { innerRadius, outerRadius, startAngle, endAngle, precision } = options;
+  const { x, y } = polar(
+    innerRadius / 2 + outerRadius / 2,
+    startAngle / 2 + endAngle / 2,
+  );
+  return { x: roundTo(x, precision), y: roundTo(y, precision) };
+}

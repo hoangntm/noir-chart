@@ -33,6 +33,11 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
-      - run: pnpm size-limit
+      - name: Benchmark chart-core
+        run: pnpm --filter @noir-ui/chart-core bench
+        continue-on-error: true
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm test:e2e
+      - name: Check chart-core bundle size
+        if: always() && !cancelled()
+        run: pnpm size-limit
