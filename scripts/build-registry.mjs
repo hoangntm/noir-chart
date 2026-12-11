@@ -4,6 +4,7 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import Ajv from 'ajv';
 import ts from 'typescript';
+import { typecheckItems } from './typecheck-registry.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const frameworks = ['react', 'angular'];
@@ -357,6 +358,7 @@ function validateGraph(items, framework) {
 
 export async function buildRegistry({
   fixtures = false,
+  checkTypes = true,
   output = join(root, 'apps/web/public'),
 } = {}) {
   const sources = fixtures ? 'registry/examples' : 'registry';
@@ -439,6 +441,15 @@ export async function buildRegistry({
     ),
   };
   schemas.validate('registry', catalog, 'catalog');
+
+  if (checkTypes) {
+    for (const [framework, { items }] of data) {
+      await typecheckItems(
+        framework,
+        [...items.values()].flatMap((item) => item.files ?? []),
+      );
+    }
+  }
 
   // No output changes until both registries and the catalog pass validation.
   await rm(join(output, 'r'), { force: true, recursive: true });

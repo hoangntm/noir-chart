@@ -12,7 +12,11 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/registry/**",
         "$TURBO_ROOT$/scripts/build-registry.mjs",
+        "$TURBO_ROOT$/scripts/typecheck-registry.mjs",
         "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/packages/angular/src/**",
+        "$TURBO_ROOT$/packages/core/src/**",
+        "$TURBO_ROOT$/packages/react/src/**",
         "!public/r/**",
         "!public/schema/noir-chart.json"
       ],
@@ -32,6 +36,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/registry/**",
         "$TURBO_ROOT$/scripts/build-registry.mjs",
+        "$TURBO_ROOT$/scripts/typecheck-registry.mjs",
         "$TURBO_ROOT$/packages/*/package.json"
       ]
     },

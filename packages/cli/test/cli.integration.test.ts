@@ -29,7 +29,7 @@ let base: string;
 
 beforeAll(async () => {
   publicDir = await temp('noir-registry-');
-  await buildRegistry({ fixtures: true, output: publicDir });
+  await buildRegistry({ fixtures: true, checkTypes: false, output: publicDir });
   server = createServer(async (req, res) => {
     const path = req.url ?? '';
     requests.push({ path, agent: req.headers['user-agent'] });
@@ -132,7 +132,7 @@ test('builds deterministic inlined items with hashes and fileless catalog and ma
   expect(
     catalog.items.every((entry: object) => !Object.hasOwn(entry, 'files')),
   ).toBe(true);
-  await buildRegistry({ fixtures: true, output: publicDir });
+  await buildRegistry({ fixtures: true, checkTypes: false, output: publicDir });
   expect(await readFile(join(publicDir, itemPath), 'utf8')).toBe(first);
   expect(
     await readFile(join(publicDir, 'schema/noir-chart.json'), 'utf8'),
