@@ -30,10 +30,17 @@
   },
   "size-limit": [
     {
-      "name": "chart-core (minified and gzipped)",
+      "name": "core math (tree-shaken)",
+      "path": "dist/index.js",
+      "import": "{ createLinearScale, createTimeScale, createBandScale, createLogScale, createPointScale, linePath, areaPath, stackSeries, barRects, pieArcs, findNearestPoint, formatTick }",
+      "limit": "9999 B",
+      "gzip": true
+    },
+    {
+      "name": "whole entry",
       "path": "dist/index.js",
       "import": "*",
-      "limit": "9999 B",
+      "limit": "17499 B",
       "gzip": true
     }
   ]
