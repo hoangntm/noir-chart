@@ -17,7 +17,7 @@
     "size-limit": "turbo run size-limit --filter=@noir-ui/chart-core"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.1.0",
+    "@changesets/cli": "^2.31.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",
     "@types/node": "^20.19.0",
