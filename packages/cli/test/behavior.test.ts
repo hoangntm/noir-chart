@@ -391,6 +391,10 @@ test('keeps the default palette when the only local color is conditional', async
   );
   expect(output).toContain(conditional);
   expect(output).toContain('--chart-1: red;');
+  expect(output.indexOf('--chart-1: red;')).toBeLessThan(
+    output.indexOf(conditional),
+  );
+  expect(await themeCss(output, [theme], false, context(root))).toBe(output);
   expect(warn).not.toHaveBeenCalled();
 });
 

@@ -14,6 +14,7 @@ interface Selector {
 interface Rule {
   selectors: Selector[];
   conditions: string[];
+  anchor: number;
   end: number;
 }
 interface Declaration {
@@ -70,7 +71,12 @@ function selectorList(header: string): Selector[] {
 
 function paletteDeclarations(css: string): Declaration[] {
   const declarations: Declaration[] = [];
-  const frames: { rule?: Rule; condition?: string; scoped?: boolean }[] = [];
+  const frames: {
+    rule?: Rule;
+    condition?: string;
+    scoped?: boolean;
+    start: number;
+  }[] = [];
   let start = 0;
   let grouped = 0;
   for (const { 0: token, index } of css.matchAll(cssTokens)) {
@@ -83,25 +89,28 @@ function paletteDeclarations(css: string): Declaration[] {
     const statement = raw.slice(prefix);
     if (token === '{') {
       const header = statement.trim();
-      if (/^@layer(?:\s|$)/.test(header)) frames.push({});
+      const position = start + prefix;
+      if (/^@layer(?:\s|$)/.test(header)) frames.push({ start: position });
       else if (
         /^@(media|supports|container|scope|starting-style)(?:\s|\(|$)/.test(
           header,
         )
       )
-        frames.push({ condition: header });
+        frames.push({ condition: header, start: position });
       else if (
         header.startsWith('@') ||
         frames.some(({ rule, scoped }) => rule || scoped)
       )
-        frames.push({ scoped: true });
+        frames.push({ scoped: true, start: position });
       else
         frames.push({
+          start: position,
           rule: {
             selectors: selectorList(header),
             conditions: frames.flatMap(({ condition }) =>
               condition ? [condition] : [],
             ),
+            anchor: frames[0]?.start ?? position,
             end: 0,
           },
         });
@@ -156,13 +165,21 @@ function removeDeclarations(
   return result + source.slice(cursor);
 }
 
-function paletteKey({ rule, name }: Declaration, selector: string): string {
-  return JSON.stringify([...rule.conditions, selector, name]);
+function paletteKey(
+  { rule, name }: Declaration,
+  selector: string,
+  useConditions = true,
+): string {
+  return JSON.stringify([
+    ...(useConditions ? rule.conditions : []),
+    selector,
+    name,
+  ]);
 }
 
-function keys(declaration: Declaration): string[] {
+function keys(declaration: Declaration, useConditions = true): string[] {
   return declaration.rule.selectors.flatMap(({ global }) =>
-    global ? [paletteKey(declaration, global)] : [],
+    global ? [paletteKey(declaration, global, useConditions)] : [],
   );
 }
 
@@ -223,7 +240,9 @@ export async function themeCss(
   if (!styles.length) return source;
   const parts = fragments(lf(source));
   const supplied = new Set(
-    styles.flatMap(({ declarations }) => declarations.flatMap(keys)),
+    styles.flatMap(({ declarations }) =>
+      declarations.flatMap((declaration) => keys(declaration)),
+    ),
   );
   const local = parts.map(({ key, text }) =>
     key
@@ -235,7 +254,7 @@ export async function themeCss(
   const collisions = new Set(
     local
       .flat()
-      .flatMap(keys)
+      .flatMap((declaration) => keys(declaration))
       .filter((key) => supplied.has(key)),
   );
   if (collisions.size) {
@@ -262,6 +281,14 @@ export async function themeCss(
   }
 
   const updated = new Map<string, string>();
+  const placements = new Map<string, { part: Fragment; offset: number }>();
+  const conditional = parts.flatMap((part) =>
+    part.key
+      ? []
+      : paletteDeclarations(part.text)
+          .filter(({ rule }) => rule.conditions.length)
+          .map((declaration) => ({ part, declaration })),
+  );
   for (const { key, css, declarations } of styles) {
     const filtered = removeDeclarations(css, declarations, (key) =>
       collisions.has(key),
@@ -272,10 +299,41 @@ export async function themeCss(
         ? `/* noir-chart:${key}:start */\n${filtered}\n/* noir-chart:${key}:end */`
         : '',
     );
+    const defaults = new Set(
+      declarations
+        .filter(({ rule }) => !rule.conditions.length)
+        .flatMap((declaration) => keys(declaration))
+        .filter((key) => !collisions.has(key)),
+    );
+    const firstOverride = conditional.find(({ declaration }) =>
+      keys(declaration, false).some((key) => defaults.has(key)),
+    );
+    if (firstOverride) {
+      const existing = parts.findIndex((part) => part.key === key);
+      // Keep author conditionals later in the cascade than the palette they override.
+      if (existing < 0 || existing > parts.indexOf(firstOverride.part)) {
+        placements.set(key, {
+          part: firstOverride.part,
+          offset: firstOverride.declaration.rule.anchor,
+        });
+      }
+    }
   }
   let result = parts
-    .map(({ key, text }) => {
-      if (!key || !updated.has(key)) return text;
+    .map((part) => {
+      const { key, text } = part;
+      if (!key) {
+        let output = text;
+        const here = [...placements]
+          .filter(([, placement]) => placement.part === part)
+          .sort((a, b) => b[1].offset - a[1].offset);
+        for (const [id, { offset }] of here) {
+          output = `${output.slice(0, offset)}${updated.get(id)}\n\n${output.slice(offset)}`;
+          updated.set(id, '');
+        }
+        return output;
+      }
+      if (!updated.has(key)) return text;
       const block = updated.get(key);
       updated.delete(key);
       return block;
