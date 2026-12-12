@@ -151,6 +151,38 @@ export function paddingInset(
   return gap > 0 ? Math.min(span / 2, Math.asin(clamp(gap / radius, 0, 1))) : 0;
 }
 
+export function hasArcArea(arc: ArcOptions): boolean {
+  const span = Math.abs(arc.endAngle - arc.startAngle);
+  return (
+    arc.outerRadius > arc.innerRadius &&
+    (span >= fullTurn ||
+      span > 2 * paddingInset(paddingGap(arc), arc.outerRadius, span))
+  );
+}
+
+export function hitInset(
+  arc: ArcOptions,
+  gap: number,
+  radius: number,
+  span: number,
+): number {
+  const half = span / 2;
+  const inner = arc.innerRadius;
+  if (gap <= 0 || paddingInset(gap, inner, span) < half)
+    return paddingInset(gap, radius, span);
+  // In the start edge's frame, its outer endpoint is (x, gap).
+  // Its inner endpoint has collapsed to the bisector, so the edge is tilted.
+  const outer = arc.outerRadius;
+  const x = Math.sqrt(outer ** 2 - gap ** 2);
+  const angle = Math.atan2(
+    gap - inner * Math.sin(half),
+    x - inner * Math.cos(half),
+  );
+  const distance = gap * Math.cos(angle) - x * Math.sin(angle);
+  const r = Math.min(radius, outer);
+  return r ? angle + Math.asin(clamp(distance / r, -1, 1)) : angle;
+}
+
 function roundEdge(
   inner: readonly [Point, Point],
   outer: readonly [Point, Point],

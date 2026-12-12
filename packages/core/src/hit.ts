@@ -1,7 +1,13 @@
 import { isFiniteNumber, roundTo } from './number.js';
 import type { BandKey, BandScale } from './scale/band.js';
 import type { Orientation, Point } from './types.js';
-import { fullTurn, paddingGap, paddingInset, turn } from './geometry/arc.js';
+import {
+  fullTurn,
+  hasArcArea,
+  hitInset,
+  paddingGap,
+  turn,
+} from './geometry/arc.js';
 
 /** A pixel position with its owning series and datum indices. */
 export interface HitPoint extends Point {
@@ -221,9 +227,7 @@ function radialQuery(points: HitPoint[], options: HitIndexOptions): Query {
   const { x: cx, y: cy } = center;
   const byIndex = new Map(points.map((p) => [p.datumIndex, p]));
   const arcs = (options.arcs ?? [])
-    .filter(
-      (a) => a.defined && a.endAngle !== a.startAngle && a.outerRadius > 0,
-    )
+    .filter((a) => a.defined && hasArcArea(a))
     .map((a) => {
       const span = a.endAngle - a.startAngle;
       const sweep = Math.abs(span) >= fullTurn ? turn : Math.abs(span);
@@ -240,17 +244,11 @@ function radialQuery(points: HitPoint[], options: HitIndexOptions): Query {
     let best: HitPoint | undefined;
     let excess = Infinity;
     for (const a of arcs) {
+      if (radius < a.innerRadius || radius > a.outerRadius + 8) continue;
       const offset =
         (((a.direction * (angle - a.startAngle)) % turn) + turn) % turn;
-      const inset = paddingInset(a.gap, radius, a.sweep);
-      if (
-        radius < a.innerRadius ||
-        radius > a.outerRadius + 8 ||
-        offset < inset ||
-        offset > a.sweep - inset ||
-        (inset > 0 && inset * 2 >= a.sweep)
-      )
-        continue;
+      const inset = hitInset(a, a.gap, radius, a.sweep);
+      if (offset < inset || offset > a.sweep - inset) continue;
       const p = byIndex.get(a.index);
       const outside = Math.max(0, radius - a.outerRadius);
       if (p && outside < excess) {

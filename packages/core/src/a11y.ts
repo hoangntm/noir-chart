@@ -38,12 +38,12 @@ function axisDescription(
   const first = scale.domain[0];
   const last = scale.domain[scale.domain.length - 1];
   if (first === undefined || last === undefined) return '';
-  const format = category
-    ? model.format.x
-    : (v: typeof first) =>
-        'formatY' in model && typeof model.formatY === 'function'
-          ? model.formatY(v)
-          : model.format.value(v as number);
+  const format = (v: typeof first) =>
+    'formatAxis' in model && typeof model.formatAxis === 'function'
+      ? model.formatAxis(category, v)
+      : category
+        ? model.format.x(v)
+        : model.format.value(v as number);
   const axisTitle = axis.toUpperCase() + ' axis';
   const from =
     (label ? label + ', ' : '') +

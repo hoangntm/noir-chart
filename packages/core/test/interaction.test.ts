@@ -235,6 +235,28 @@ describe('hit index edge-case matrix', () => {
       expect(full.hitIndex.find(60, 20)?.datumIndex).toBe(0);
     },
   );
+  test('padded pie hit testing follows the edge to a collapsed inner apex', () => {
+    const model = createPolarModel({
+      data: [{ name: 'one', value: 1 }],
+      value: 'value',
+      name: 'name',
+      kind: 'pie',
+      width: 216,
+      height: 216,
+      endAngle: 1,
+      padAngle: 0.8,
+      innerRadius: 0.3,
+    });
+    const hit = (radius: number, angle: number) =>
+      model.hitIndex.find(
+        108 + radius * Math.sin(angle),
+        108 - radius * Math.cos(angle),
+      );
+    expect(hit(35, 0.5)?.datumIndex).toBe(0);
+    expect(hit(35, 0.49)?.datumIndex).toBe(0);
+    expect(hit(35, 0.45)).toBeUndefined();
+    expect(hit(95, 0.45)?.datumIndex).toBe(0);
+  });
 });
 
 describe('navigate edge-case matrix', () => {

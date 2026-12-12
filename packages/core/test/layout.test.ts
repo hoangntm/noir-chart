@@ -477,6 +477,33 @@ describe('layout and accessibility', () => {
     ]);
     expect(horizontal.margin.left).toBe(12 + estimateTextWidth('M0', 12));
   });
+  test('date band ticks format the key while raw ISO string labels stay unchanged', () => {
+    const date = new Date('2026-03-01T00:00:00Z');
+    const iso = date.toISOString();
+    const model = chart(
+      [
+        { x: iso, a: 1 },
+        { x: date, a: 2 },
+      ],
+      {
+        mark: 'bar',
+        xFormat: { month: 'short' },
+      },
+    );
+    expect(model.xTicks.map(({ value, label }) => [value, label])).toEqual([
+      [iso, 'Mar'],
+    ]);
+    expect(model.xLabels).toEqual([iso, 'Mar']);
+    expect([model.format.x(iso), model.format.x(date)]).toEqual([iso, 'Mar']);
+    expect(dataTableModel({ model }).rows.map(({ header }) => header)).toEqual([
+      iso,
+      'Mar',
+    ]);
+    expect(announcePoint({ model, focus: focus(0) })).toContain(iso);
+    expect(describeChart({ kind: 'bar', model })).toContain(
+      '1 categories, Mar to Mar.',
+    );
+  });
   test('empty x inference, explicit domains, mixed data and hidden stable styles', () => {
     expect(chart([]).categoryScale.type).toBe('point');
     expect(chart([], { mark: 'bar' }).categoryScale.type).toBe('band');
@@ -728,6 +755,51 @@ const input = {
 type PolarRow = (typeof input.data)[number];
 
 describe('polar layout and accessibility', () => {
+  test('a pie collapsed by padding has no filled area or focus target', () => {
+    const model = createPolarModel({
+      ...input,
+      data: input.data.slice(0, 1),
+      width: 216,
+      height: 216,
+      endAngle: 1,
+      padAngle: 1,
+      innerRadius: 0.6,
+    });
+    expect(model.arcs[0].d).toMatch(/^M[^A]+L[^A]+Z$/);
+    expect(model.status).toBe('no-defined');
+    expect(model.hitIndex.size).toBe(0);
+    expect(
+      model.hitIndex.find(108 + 80 * Math.sin(0.5), 108 - 80 * Math.cos(0.5)),
+    ).toBeUndefined();
+    expect(navigate(null, 'Home', model.navModel)).toBeNull();
+  });
+  test.each([
+    [30, 0],
+    [0, 100],
+  ])(
+    'radial value %i with max %i retains a track without a focusable fill',
+    (v, max) => {
+      const model = createPolarModel({
+        ...input,
+        data: [{ n: 'a', v }],
+        kind: 'radial',
+        max,
+      });
+      expect(model.status).toBe('ok');
+      expect(model.arcs[0]).toMatchObject({
+        d: '',
+        fraction: 0,
+        trackD: expect.stringContaining('A'),
+      });
+      expect(model.hitIndex.size).toBe(0);
+      expect(navigate(null, 'Home', model.navModel)).toBeNull();
+      expect(dataTableModel({ model }).rows[0].cells).toEqual([
+        'a',
+        String(v),
+        '0%',
+      ]);
+    },
+  );
   test('radial rings without drawable paths are absent from hit tests and navigation', () => {
     const model = createPolarModel({
       ...input,

@@ -1,5 +1,6 @@
 import { createNumberFormatter } from '../format.js';
 import type { NumberFormat } from '../format.js';
+import { hasArcArea } from '../geometry/arc.js';
 import { pieArcs, radialBars } from '../geometry/polar.js';
 import type { PieArc, RadialBar } from '../geometry/polar.js';
 import { createHitIndex } from '../hit.js';
@@ -113,10 +114,10 @@ export function createPolarModel<T>(input: PolarModelInput<T>): PolarModel {
   const arcs = radial
     ? radialBars(visible, options)
     : pieArcs(visible, options);
-  const isDefined = (s: number, i: number) => s === 0 && !zero && !!arcs[i]?.d;
+  const focusable = arcs.map((arc) => !zero && !!arc.d && hasArcArea(arc));
   const hitIndex = createHitIndex(
     arcs.flatMap((arc) =>
-      isDefined(0, arc.index)
+      focusable[arc.index]
         ? [
             {
               datumIndex: arc.index,
@@ -129,18 +130,30 @@ export function createPolarModel<T>(input: PolarModelInput<T>): PolarModel {
     ),
     { mode: 'radial', arcs, center },
   );
+  const hasTrack = arcs.some(
+    (arc) =>
+      'trackD' in arc &&
+      arc.defined &&
+      !!arc.trackD &&
+      arc.outerRadius > arc.innerRadius,
+  );
   const model: PolarModel = {
     width,
     height,
     center,
     outerRadius,
     innerRadius,
-    status: chartStatus(zero, data.length, visible.length, hitIndex.size > 0),
+    status: chartStatus(
+      zero,
+      data.length,
+      visible.length,
+      hitIndex.size > 0 || hasTrack,
+    ),
     items,
     arcs,
     total,
     hitIndex,
-    navModel: polarNavModel(arcs.length, isDefined),
+    navModel: polarNavModel(arcs.length, (s, i) => s === 0 && !!focusable[i]),
     format: {
       value: createNumberFormatter(input.valueFormat, input),
       percent: createNumberFormatter({ style: 'percent' }, input),

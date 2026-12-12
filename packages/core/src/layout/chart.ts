@@ -422,13 +422,12 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
     context,
   );
   const formatX = (v: Maybe<XValue>) => {
-    const date = typeof v === 'string' ? categoryDates.get(v) : asDate(v);
-    return date
-      ? dateX(date)
-      : typeof v === 'string'
-        ? v
-        : numberX(v as Maybe<number>);
+    if (typeof v === 'string') return v;
+    const date = asDate(v);
+    return date ? dateX(date) : numberX(v as Maybe<number>);
   };
+  const formatCategory = (v: XValue) =>
+    formatX(typeof v === 'string' ? (categoryDates.get(v) ?? v) : v);
 
   function category(range: readonly [number, number]): AnyScale {
     if (xtype === 'band' || xtype === 'point') {
@@ -495,7 +494,7 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
           horizontal ? input.xFormat : yFormat,
           context,
           precision,
-          formatX,
+          formatCategory,
         )
       : [];
   const verticalLabel = Math.min(120, maxWidth(sampleTicks, fontSize) + 12);
@@ -528,7 +527,7 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
       input.xFormat,
       context,
       precision,
-      formatX,
+      formatCategory,
     ),
     categoryScale,
     fontSize,
@@ -539,7 +538,7 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
     yFormat,
     context,
     precision,
-    formatX,
+    formatCategory,
   );
   const baselineValue = clamp(ytype === 'log' ? domain[0] : 0, ...domain);
   const baseline = valueScale.map(baselineValue);
@@ -649,10 +648,12 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
         ),
     },
   };
+  const formatY = numberTickFormatter(valueScale, yTickCount, yFormat, context);
   return Object.defineProperties(model, {
     mark: { value: mark },
-    formatY: {
-      value: numberTickFormatter(valueScale, yTickCount, yFormat, context),
+    formatAxis: {
+      value: (category: boolean, v: XValue) =>
+        category ? formatCategory(v) : formatY(v as number),
     },
   });
 }
