@@ -1,0 +1,10 @@
+Coordinator decisions for C4a and C4b (2026-12-12):
+
+1. Scatter keyboard order — resolved in core, not in adapters. Navigation order for scatter is ascending x (ties by input index); live-region ordinals follow navigation order; data table, mark arrays and hit-test indices stay in input order. The C2 worker is implementing this on `fix/core-scatter-nav` (PR to main). Adapters must NOT sort or re-order anything themselves: call the core navigation reducer / announcement helpers and map the focused input index to the rendered mark. Build and test everything else now; for scatter keyboard tests, write them against the decided behaviour and mark them pending (`it.todo` / skipped with a reason) until the core PR merges, then rebase on main and enable them.
+
+2. Registry catalog parity — one integration branch. The production registry build requires identical item sets for React and Angular, so a single-framework PR cannot be green. Integration branch: `feat/c4-adapters` (created from main @ ebdeb38).
+   - Keep working on your own branch (`feat/c4a-react` / `feat/c4b-angular`); its CI may be red ONLY on the catalog-parity check — everything else must be green.
+   - Merge your branch into `feat/c4-adapters` whenever your side is complete and green apart from parity (`git fetch; git checkout feat/c4-adapters; git merge --no-ff origin/feat/c4X-...; push`). Resolve conflicts in shared files (`registry/shared/*.inputs.ts`, fixtures under `e2e/fixtures/`, root config) together with the other side's intent — never fork the shared Inputs contract.
+   - Coordinate on shared contracts by reading the other branch (`git fetch && git show origin/feat/c4a-react:registry/shared/<item>.inputs.ts`) before creating a shared file. If a shared contract already exists on the other branch, reuse it.
+   - Whoever completes second opens ONE PR `feat/c4-adapters` → `main` titled "feat: React and Angular adapters with registry presets" and makes its CI fully green (incl. parity, visual, axe, SSR, size-limit). Do NOT merge; separate Codex reviewers review it.
+   - Report via orca worker_done when your side is merged into `feat/c4-adapters` (PR URL if you opened it).
