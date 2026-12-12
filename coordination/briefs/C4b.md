@@ -15,3 +15,9 @@ Don't: change chart-core public API (list needs in your report); touch packages/
 Acceptance (MASTER_PROMPT §7 C4b): visual tests green; axe 0 serious/critical; SSR + zoneless without errors; CI green on the PR; size-limit pass.
 
 Report back (worker_done): PR URL, CI run URL + status, size numbers, test counts, screenshot count, axe result, parity assumptions made, open questions.
+
+Addendum (2026-12-12, after PR #2 and PR #3 merged):
+- Follow registry/README.md exactly: `pnpm registry:build` / `pnpm registry:check`; each component item exports a PascalCase component from `<item>.tsx` (React) / `<item>.ts` (Angular); the shared public contract lives in `registry/shared/<item>.inputs.ts` as an exported `Inputs` type and is the parity source for both frameworks — C4a and C4b run in parallel, so whoever needs a `registry/shared/<item>.inputs.ts` first creates it; keep these contract files identical in intent and reconcile on rebase (do not fork the contract). `chart-theme` is already produced by the registry build from docs/design/chart-theme.tokens.json — reuse it, do not duplicate.
+- chart-core's whole entry is at 17,471 B of a provisional 17,499 B cap: do not add code to packages/core. If you need a core change, stop and report it.
+- Known core/CLI follow-ups are tracked as GitHub issues #4–#21 (label follow-up); do not work on them here, but mention if one blocks you.
+- Model gpt-6.2-sol, effort high; never fast/priority tier; if Codex offers to switch models, choose "Keep current model".
