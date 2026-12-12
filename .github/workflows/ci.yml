@@ -32,6 +32,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
+      - run: pnpm registry:check
+        if: matrix.node == 22
       - run: pnpm test
       - run: pnpm size-limit
       - run: pnpm exec playwright install --with-deps --only-shell chromium

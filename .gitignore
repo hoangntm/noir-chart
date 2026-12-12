@@ -16,5 +16,7 @@ next-env.d.ts
 !.env.example
 .dev.vars
 .dev.vars.*
+apps/web/public/r/
+apps/web/public/schema/noir-chart.json
 
 /docs/design/frames/
