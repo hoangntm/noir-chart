@@ -17,9 +17,11 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:e2e": "pnpm --filter @noir-chart/web build && playwright test",
-    "size-limit": "turbo run size-limit --filter=@noir-ui/chart-core"
+    "size-limit": "turbo run size-limit --filter=@noir-ui/chart-core --filter=@noir-ui/chart-react",
+    "test:e2e:react": "playwright test --config playwright.react.config.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@changesets/cli": "^2.31.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",

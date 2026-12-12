@@ -1,0 +1,93 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+.demo {
+  --demo-ground: #e5e6e8;
+  --demo-relief: inset 0 1px 0 #f7fafc, 0 12px 24px -16px rgb(40 48 58 / 0.22);
+  min-height: 100svh;
+  background: var(--demo-ground);
+  color: var(--chart-foreground);
+}
+
+.demo[data-theme='dark'] {
+  --demo-ground: #101114;
+  --demo-relief: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 12px 24px -16px rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+
+.demo-inner {
+  margin: auto;
+  max-width: 44rem;
+  padding: 3rem clamp(1.25rem, 6vw, 4rem) 4rem;
+}
+
+.demo nav {
+  display: flex;
+  justify-content: space-between;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--chart-grid);
+  font-size: 0.875rem;
+}
+
+.demo a {
+  color: inherit;
+  text-underline-offset: 4px;
+}
+
+.demo a:focus-visible {
+  outline: var(--chart-focus-ring-width) solid var(--chart-focus-ring);
+  outline-offset: var(--chart-focus-ring-offset);
+}
+
+.demo h1 {
+  margin: 2rem 0 1.5rem;
+  font-size: clamp(2rem, 1.5rem + 2vw, 3rem);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.demo h2 {
+  margin: 0 0 1.25rem;
+  font-weight: 500;
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+}
+
+.demo-plot {
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border-radius: 24px;
+  background: var(--chart-surface);
+  box-shadow: var(--demo-relief);
+}
+
+.preset-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.preset-links a {
+  display: block;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--chart-grid);
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  gap: 24px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.swatches span {
+  display: block;
+  height: 3rem;
+  margin-bottom: 10px;
+  border-radius: 6px;
+}

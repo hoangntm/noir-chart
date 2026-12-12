@@ -2,5 +2,278 @@
   "$schema": "https://ui.shadcn.com/schema/registry.json",
   "name": "noir-chart-react",
   "homepage": "https://chart.noir.io.vn",
-  "items": []
+  "items": [
+    {
+      "name": "line-chart",
+      "type": "registry:component",
+      "title": "Line chart",
+      "description": "Single or multiple series with monotone, linear or step interpolation.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Import `LineChart` from `@/components/charts/line-chart`. Load `@noir-ui/chart-react/styles.css` for the chart styles.",
+      "dependencies": [
+        "@noir-ui/chart-react@^0.0.0"
+      ],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/react/chart-tooltip.json",
+        "https://chart.noir.io.vn/r/react/chart-legend.json",
+        "https://chart.noir.io.vn/r/react/chart-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/react/line-chart/line-chart.tsx",
+          "type": "registry:component",
+          "target": "@components/charts/line-chart.tsx"
+        }
+      ],
+      "meta": {
+        "framework": "react"
+      }
+    },
+    {
+      "name": "area-chart",
+      "type": "registry:component",
+      "title": "Area chart",
+      "description": "Overlapping, stacked and percentage area charts.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Import `AreaChart` from `@/components/charts/area-chart`. Load `@noir-ui/chart-react/styles.css` for the chart styles.",
+      "dependencies": [
+        "@noir-ui/chart-react@^0.0.0"
+      ],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/react/chart-tooltip.json",
+        "https://chart.noir.io.vn/r/react/chart-legend.json",
+        "https://chart.noir.io.vn/r/react/chart-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/react/area-chart/area-chart.tsx",
+          "type": "registry:component",
+          "target": "@components/charts/area-chart.tsx"
+        }
+      ],
+      "meta": {
+        "framework": "react"
+      }
+    },
+    {
+      "name": "bar-chart",
+      "type": "registry:component",
+      "title": "Bar chart",
+      "description": "Vertical and horizontal bars, grouped and stacked.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Import `BarChart` from `@/components/charts/bar-chart`. Load `@noir-ui/chart-react/styles.css` for the chart styles.",
+      "dependencies": [
+        "@noir-ui/chart-react@^0.0.0"
+      ],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/react/chart-tooltip.json",
+        "https://chart.noir.io.vn/r/react/chart-legend.json",
+        "https://chart.noir.io.vn/r/react/chart-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/react/bar-chart/bar-chart.tsx",
+          "type": "registry:component",
+          "target": "@components/charts/bar-chart.tsx"
+        }
+      ],
+      "meta": {
+        "framework": "react"
+      }
+    },
+    {
+      "name": "pie-chart",
+      "type": "registry:component",
+      "title": "Pie chart",
+      "description": "Pie and donut charts with optional center labels.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Import `PieChart` from `@/components/charts/pie-chart`. Load `@noir-ui/chart-react/styles.css` for the chart styles.",
+      "dependencies": [
+        "@noir-ui/chart-react@^0.0.0"
+      ],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/react/chart-tooltip.json",
+        "https://chart.noir.io.vn/r/react/chart-legend.json",
+        "https://chart.noir.io.vn/r/react/chart-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/react/pie-chart/pie-chart.tsx",
+          "type": "registry:component",
+          "target": "@components/charts/pie-chart.tsx"
+        }
+      ],
+      "meta": {
+        "framework": "react"
+      }
+    },
+    {
+      "name": "radial-chart",
+      "type": "registry:component",
+      "title": "Radial chart",
+      "description": "Progress arcs and concentric rings.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Import `RadialChart` from `@/components/charts/radial-chart`. Load `@noir-ui/chart-react/styles.css` for the chart styles.",
+      "dependencies": [
+        "@noir-ui/chart-react@^0.0.0"
+      ],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/react/chart-tooltip.json",
+        "https://chart.noir.io.vn/r/react/chart-legend.json",
+        "https://chart.noir.io.vn/r/react/chart-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/react/radial-chart/radial-chart.tsx",
+          "type": "registry:component",
+          "target": "@components/charts/radial-chart.tsx"
+        }
+      ],
+      "meta": {
+        "framework": "react"
+      }
+    },
+    {
+      "name": "sparkline",
+      "type": "registry:component",
+      "title": "Sparkline",
+      "description": "Compact line, area and bar charts for trends.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Import `Sparkline` from `@/components/charts/sparkline`. Load `@noir-ui/chart-react/styles.css` for the chart styles.",
+      "dependencies": [
+        "@noir-ui/chart-react@^0.0.0",
+        "@noir-ui/chart-core@^0.0.0"
+      ],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/react/chart-tooltip.json",
+        "https://chart.noir.io.vn/r/react/chart-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/react/sparkline/sparkline.tsx",
+          "type": "registry:component",
+          "target": "@components/charts/sparkline.tsx"
+        }
+      ],
+      "meta": {
+        "framework": "react"
+      }
+    },
+    {
+      "name": "scatter-chart",
+      "type": "registry:component",
+      "title": "Scatter chart",
+      "description": "Two-dimensional points with distinct symbols and optional bubble sizes.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Import `ScatterChart` from `@/components/charts/scatter-chart`. Load `@noir-ui/chart-react/styles.css` for the chart styles.",
+      "dependencies": [
+        "@noir-ui/chart-react@^0.0.0"
+      ],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/react/chart-tooltip.json",
+        "https://chart.noir.io.vn/r/react/chart-legend.json",
+        "https://chart.noir.io.vn/r/react/chart-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/react/scatter-chart/scatter-chart.tsx",
+          "type": "registry:component",
+          "target": "@components/charts/scatter-chart.tsx"
+        }
+      ],
+      "meta": {
+        "framework": "react"
+      }
+    },
+    {
+      "name": "chart-tooltip",
+      "type": "registry:component",
+      "title": "Chart tooltip",
+      "description": "Floating point readout for hover, touch and keyboard.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Import `ChartTooltip` from `@/components/charts/chart-tooltip`. Load `@noir-ui/chart-react/styles.css` for the chart styles.",
+      "dependencies": [
+        "@noir-ui/chart-react@^0.0.0",
+        "@noir-ui/chart-core@^0.0.0"
+      ],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/react/chart-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/react/chart-tooltip/chart-tooltip.tsx",
+          "type": "registry:component",
+          "target": "@components/charts/chart-tooltip.tsx"
+        }
+      ],
+      "meta": {
+        "framework": "react"
+      }
+    },
+    {
+      "name": "chart-legend",
+      "type": "registry:component",
+      "title": "Chart legend",
+      "description": "Interactive series labels and visibility controls.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Import `ChartLegend` from `@/components/charts/chart-legend`. Load `@noir-ui/chart-react/styles.css` for the chart styles.",
+      "dependencies": [
+        "@noir-ui/chart-react@^0.0.0"
+      ],
+      "registryDependencies": [
+        "https://chart.noir.io.vn/r/react/chart-theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/react/chart-legend/chart-legend.tsx",
+          "type": "registry:component",
+          "target": "@components/charts/chart-legend.tsx"
+        }
+      ],
+      "meta": {
+        "framework": "react"
+      }
+    },
+    {
+      "name": "chart-theme",
+      "type": "registry:theme",
+      "title": "Chart theme",
+      "description": "Light and dark chart tokens and Tailwind CSS v4 color utilities.",
+      "author": "noir-chart <https://chart.noir.io.vn>",
+      "categories": [
+        "charts"
+      ],
+      "docs": "Chart tokens are available as CSS custom properties.",
+      "meta": {
+        "framework": "react"
+      }
+    }
+  ]
 }

@@ -40,6 +40,7 @@ jobs:
         continue-on-error: true
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm test:e2e
-      - name: Check chart-core bundle size
+      - run: pnpm test:e2e:react
+      - name: Check package bundle sizes
         if: always() && !cancelled()
         run: pnpm size-limit

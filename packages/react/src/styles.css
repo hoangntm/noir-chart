@@ -1,1 +1,204 @@
-/* Chart styles will be added with the React primitives. */
+@layer noir-chart {
+  @import "../../../docs/design/tokens.css";
+  @import "tailwindcss/utilities.css" layer(utilities) source(none);
+}
+@source "./";
+@source "../../../registry/react";
+
+@layer noir-chart {
+  :where(.noir-chart) {
+    --noir-quick: cubic-bezier(0.2, 0.65, 0.3, 1);
+    --noir-fast: var(--chart-motion-duration-fast, 120ms);
+    color: var(--chart-foreground, currentColor);
+    font-family: var(--chart-font-family, inherit);
+    font-size: var(--chart-font-size, 12px);
+    font-variant-numeric: var(--chart-numeric, tabular-nums);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "legend-top" "plot" "legend-bottom" "table";
+  }
+
+  :where(.noir-chart:has([data-slot="chart-legend"], [data-slot="chart-table-region"]:not(.noir-sr-only))) {
+    height: auto !important;
+    aspect-ratio: auto !important;
+  }
+
+  :where(.noir-sr-only) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :where([data-slot="chart-svg"]) {
+    display: block;
+    grid-area: plot;
+    border-radius: 8px;
+    color: inherit;
+    min-width: 0;
+  }
+
+  :where([data-slot="chart-svg"]:focus-visible, .noir-chart button:focus-visible) {
+    outline: var(--chart-focus-ring-width, 2px) solid var(--chart-focus-ring, Highlight);
+    outline-offset: var(--chart-focus-ring-offset, 2px);
+  }
+
+  :where([data-slot="chart-grid"]) {
+    stroke: var(--chart-grid, color-mix(in oklab, currentColor 12%, transparent));
+    stroke-width: var(--chart-grid-width, 1);
+    fill: none;
+  }
+  :where([data-slot="chart-axis-line"], [data-slot="chart-grid"] [data-zero]) {
+    stroke: var(--chart-axis, color-mix(in oklab, currentColor 30%, transparent));
+    stroke-width: var(--chart-axis-width, 1);
+  }
+  :where([data-slot="chart-tick-label"], [data-slot="chart-axis-label"]) {
+    fill: var(--chart-muted, color-mix(in oklab, currentColor 60%, transparent));
+  }
+  :where([data-slot="chart-axis-label"], [data-slot="tooltip-label"], [data-slot="chart-center"] small, [data-slot="chart-table"] thead) {
+    font-size: 11px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+  :where([data-slot="chart-empty"]) { fill: var(--chart-foreground, currentColor); font-size: 14px; }
+
+  :where([data-slot="chart-line"]:not([stroke-width])) { stroke-width: var(--chart-stroke-width, 2); }
+  :where([data-slot="chart-series"][data-emphasis] [data-slot="chart-line"]:not([stroke-width])) {
+    stroke-width: var(--chart-stroke-width-active, 2.5);
+  }
+  :where([data-slot="chart-dot"]:not([data-custom-radius])) { r: var(--chart-dot-radius, 3); }
+  :where([data-slot="chart-active-dot"]) { r: var(--chart-active-dot-radius, 5); }
+  :where([data-slot="chart-series"], [data-slot="chart-bar"], [data-slot="chart-cursor"], [data-slot="chart-active"], [data-slot="chart-legend"] li) {
+    transition: opacity var(--noir-fast) var(--noir-quick);
+  }
+  :where(.noir-chart [data-dimmed]) { opacity: var(--chart-inactive-opacity, 0.35); }
+  :where([data-slot="chart-cursor"] line) {
+    stroke: var(--chart-crosshair, color-mix(in oklab, currentColor 25%, transparent));
+    stroke-width: var(--chart-crosshair-width, 1);
+  }
+  :where([data-slot="chart-cursor"] rect) {
+    fill: var(--chart-band-highlight, color-mix(in oklab, currentColor 6%, transparent));
+  }
+  :where([data-slot="chart-cursor"] > *, [data-slot="chart-active"] > *) {
+    transition: transform 90ms var(--noir-quick);
+  }
+  :where([data-slot="chart-center"], [data-slot="chart-tooltip"]) {
+    grid-area: plot;
+    inset: 0 auto auto 0;
+  }
+  :where([data-slot="chart-center"]) {
+    inset: 0;
+    align-content: center;
+    justify-content: center;
+    text-align: center;
+    pointer-events: none;
+  }
+  :where([data-slot="chart-center"] strong) {
+    display: block;
+    font-size: 28px;
+    line-height: 1.1;
+    font-weight: 300;
+    letter-spacing: -0.03em;
+  }
+  :where([data-slot="chart-center"] small) {
+    display: block;
+    margin-top: 4px;
+    color: var(--chart-muted, currentColor);
+  }
+  :where([data-slot="chart-tooltip"]) {
+    pointer-events: none;
+    z-index: 1;
+    box-sizing: border-box;
+    min-width: min(160px, 100%);
+    max-width: min(280px, 100%);
+    border: 1px solid var(--chart-tooltip-border, color-mix(in oklab, CanvasText 12%, transparent));
+    border-radius: var(--chart-tooltip-radius, 6px);
+    background: var(--chart-tooltip-bg, Canvas);
+    box-shadow: var(--chart-tooltip-shadow, 0 4px 16px rgb(0 0 0 / 0.08));
+    padding: var(--chart-tooltip-padding, 8px 10px);
+    color: var(--chart-tooltip-muted, GrayText);
+    font-size: var(--chart-font-size-tooltip, 12px);
+    transition: opacity var(--noir-fast) var(--noir-quick) 80ms, transform 120ms var(--noir-quick);
+  }
+  :where([data-slot="chart-tooltip"][data-visible]) {
+    transition-delay: 0s;
+  }
+  :where([data-input="pointer"] [data-slot="chart-tooltip"][data-visible], [data-input="pointer"] [data-slot="chart-active"] > *, [data-input="pointer"] [data-slot="chart-cursor"] > *) {
+    will-change: transform;
+  }
+  :where([data-slot="tooltip-label"]) { margin-bottom: 6px; }
+  :where([data-slot="tooltip-item"], [data-slot="tooltip-total"]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 16px;
+  }
+  :where([data-slot="tooltip-item"] + [data-slot="tooltip-item"]) { margin-top: 6px; }
+  :where([data-slot="tooltip-series"]) { display: inline-flex; align-items: center; gap: 8px; }
+  :where([data-slot="tooltip-value"]) {
+    color: var(--chart-tooltip-fg, CanvasText);
+    font-weight: var(--chart-font-weight-value, 600);
+  }
+  :where([data-slot="tooltip-value"] small) { color: var(--chart-tooltip-muted, GrayText); font-weight: normal; }
+  :where([data-slot="tooltip-total"]) {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--chart-tooltip-border, color-mix(in oklab, CanvasText 12%, transparent));
+  }
+  :where([data-slot="tooltip-indicator"]) { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  :where([data-slot="tooltip-indicator"][data-indicator="line"]) { width: 12px; height: 2px; border-radius: 2px; }
+  :where([data-slot="tooltip-indicator"][data-indicator="dashed"]) { width: 12px; height: 0; background: none; border-top: 2px dashed; }
+
+  :where([data-slot="chart-legend"]) {
+    grid-area: legend-bottom;
+    margin: 16px 0 0;
+    padding: 0;
+    gap: 4px var(--chart-legend-gap, 16px);
+    list-style: none;
+    color: var(--chart-legend-fg, var(--chart-muted, currentColor));
+  }
+  :where([data-slot="chart-legend"][data-position="top"]) { grid-area: legend-top; margin: 0 0 16px; }
+  :where([data-slot="chart-legend"] button, [data-slot="chart-table-region"] button) {
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    padding: 4px 10px;
+    min-height: 28px;
+    min-width: 24px;
+  }
+  :where([data-slot="chart-legend"] button, [data-slot="chart-legend"] li:not(:has(button))) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  :where([data-slot="chart-legend"] button:hover) { background: var(--chart-band-highlight, color-mix(in oklab, currentColor 6%, transparent)); }
+  :where([data-slot="chart-legend"] [data-hidden] [data-slot="legend-swatch"]) { opacity: var(--chart-legend-hidden-opacity, 0.45); }
+  :where([data-slot="chart-legend"] [data-hidden]) { text-decoration: line-through; }
+  :where([data-slot="chart-table-region"]:not(.noir-sr-only)) { grid-area: table; margin-top: 16px; overflow-x: auto; }
+  :where([data-slot="chart-table-region"] button) {
+    min-height: 36px;
+    background: var(--chart-tooltip-bg, Canvas);
+    box-shadow: var(--chart-tooltip-shadow, 0 4px 16px rgb(0 0 0 / 0.08));
+  }
+  :where([data-slot="chart-table"]) { width: 100%; border-collapse: collapse; font-size: 14px; }
+  :where([data-slot="chart-table"] th, [data-slot="chart-table"] td, [data-slot="chart-table"] caption) { padding: 8px; text-align: start; }
+  :where([data-slot="chart-table"] tr) { border-bottom: 1px solid var(--chart-grid, color-mix(in oklab, currentColor 12%, transparent)); }
+  :where([data-slot="chart-table"] [data-numeric]) { text-align: end; }
+
+  @media (pointer: coarse) {
+    :where([data-slot="chart-legend"] button, [data-slot="chart-table-region"] button) { min-height: 44px; min-width: 44px; }
+  }
+  :where([data-input="keyboard"]) :where([data-slot="chart-tooltip"], [data-slot="chart-cursor"], [data-slot="chart-active"], [data-slot="chart-series"], [data-slot="chart-bar"], [data-slot="chart-cursor"] > *, [data-slot="chart-active"] > *) {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :where(.noir-chart) :where(*) { transition: none; animation: none; }
+  }
+}

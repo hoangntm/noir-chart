@@ -82,8 +82,14 @@ function containsAny(checker, type, seen = new Set()) {
   const child = (type) => containsAny(checker, type, seen);
   if (type.isUnionOrIntersection()) return type.types.some(child);
   if (!(type.flags & ts.TypeFlags.Object)) return false;
+  // Date is an opaque chart value. Its native toJSON method accepts any.
+  const symbol = type.getSymbol();
+  if (symbol?.name === 'Date' && symbol.declarations?.some((node) =>
+    /[\\/]typescript[\\/]lib[\\/]lib\..*\.d\.ts$/.test(node.getSourceFile().fileName),
+  )) return false;
   if (type.objectFlags & ts.ObjectFlags.Reference) {
     if (checker.getTypeArguments(type).some(child)) return true;
+    if (checker.isTupleType(type)) return false;
     // Type arguments cover standard generic containers without traversing their library methods.
     if (
       type.target.symbol?.declarations?.some((node) =>
@@ -127,7 +133,16 @@ function sameAcceptedTypes(checker, expected, actual, optional) {
   return assignable(wanted, found) && assignable(found, wanted);
 }
 
-function checkContract({ framework, name, program, angular, entry, contract }) {
+// Outputs and template/host bindings have framework-specific syntax (API §3.1).
+const reactBindings = new Set([
+  'className', 'onActiveChange', 'onPointClick', 'onHiddenSeriesChange',
+  'centerLabel', 'renderTableToggle', 'content', 'item',
+]);
+
+const componentName = (item) =>
+  item.split('-').map((word) => word[0].toUpperCase() + word.slice(1)).join('');
+
+function checkContract({ framework, name, program, angular, entry, inputTypes }) {
   const checker = program.getTypeChecker();
   function exported(path, name) {
     const file = program.getSourceFile(path);
@@ -143,14 +158,8 @@ function checkContract({ framework, name, program, angular, entry, contract }) {
       : item;
   }
 
-  const component = exported(
-    entry,
-    name
-      .split('-')
-      .map((word) => word[0].toUpperCase() + word.slice(1))
-      .join(''),
-  );
-  const contractType = exported(contract, 'Inputs');
+  const component = exported(entry, componentName(name));
+  const contractType = exported(inputTypes, 'SharedInputs');
   const contractInputs = checker.getDeclaredTypeOfSymbol(contractType);
   const expected = properties(
     checker,
@@ -168,12 +177,12 @@ function checkContract({ framework, name, program, angular, entry, contract }) {
       .getCallSignatures()[0];
     if (!signature)
       throw new Error('The React export must be a component function.');
-    const props = signature.getParameters()[0];
-    reactProps = props && checker.getTypeOfSymbolAtLocation(props, declaration);
-    if (reactProps && reactProps.flags & ts.TypeFlags.Any)
+    const props = exported(inputTypes, 'ReactInputs');
+    reactProps = checker.getDeclaredTypeOfSymbol(props);
+    if (reactProps.flags & ts.TypeFlags.Any)
       throw new Error('React props must have a public input type.');
-    branches = (reactProps?.isUnion() ? reactProps.types : [reactProps]).map(
-      (branch) => properties(checker, branch, declaration),
+    branches = (reactProps.isUnion() ? reactProps.types : [reactProps]).map((branch) =>
+      new Map([...properties(checker, branch, declaration)].filter(([key]) => expected.has(key) || !reactBindings.has(key))),
     );
   }
   checkInputs(checker, expected, branches);
@@ -245,6 +254,15 @@ export async function typecheckItems(framework, name, files, contract) {
       'components/charts',
       `${name}.${framework === 'react' ? 'tsx' : 'ts'}`,
     );
+    const inputTypes = join(staged, 'inputs.ts');
+    const expected = `export type SharedInputs = import(${JSON.stringify(contract)}).Inputs;\n`;
+    const actual = framework === 'react'
+      ? `type First<A extends unknown[]> = A extends [] ? object : A[0];
+export type ReactInputs = First<Parameters<typeof import('./components/charts/${name}').${componentName(name)}>>;
+`
+      : '';
+    await writeFile(inputTypes, expected + actual);
+    sources.push(inputTypes);
     await writeFile(
       config,
       JSON.stringify({
@@ -306,7 +324,7 @@ export async function typecheckItems(framework, name, files, contract) {
           })
           .trim(),
       );
-    checkContract({ framework, name, program, angular, entry, contract });
+    checkContract({ framework, name, program, angular, entry, inputTypes });
   } catch (cause) {
     throw new Error(`${framework}/${name}: ${cause.message}`, { cause });
   } finally {
