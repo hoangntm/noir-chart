@@ -627,6 +627,19 @@ describe('barRects edge-case matrix', () => {
       })[1].height,
     ).toBeGreaterThan(50);
   });
+  test('log expand skips an underflowed segment and uses the baseline for the next segment', () => {
+    const rects = barRects([{ cat: 'a', a: 1e-170, b: 1e170 }], {
+      ...bars,
+      mode: 'expand',
+      series: [a, b],
+      baseline: 0.1,
+      valueScale: createLogScale({ domain: [0.01, 1], range: [100, 0] }),
+    });
+    expect(rects).toMatchObject([
+      { value: 1e-170, defined: false, y: 50, width: 0, height: 0 },
+      { value: 1e170, defined: true, y: 0, width: 40, height: 50 },
+    ]);
+  });
   test('0×0 ranges, unknown categories and zero lengths', () => {
     const categoryScale = createBandScale({ domain: ['a'], range: [3, 3] });
     const valueScale = createLinearScale({ domain: [-1, 1], range: [4, 4] });

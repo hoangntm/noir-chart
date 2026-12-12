@@ -149,7 +149,7 @@ export function barRects<T>(
           const start = negative ? stack.y1 : stack.y0;
           const end = negative ? stack.y0 : stack.y1;
           from = start === 0 ? zeroEdge : valueScale.map(start);
-          to = end === 0 ? zeroEdge : valueScale.map(end);
+          to = end === 0 && !log ? zeroEdge : valueScale.map(end);
         } else to = valueScale.map(value);
       }
       const defined =
