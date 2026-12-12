@@ -242,7 +242,7 @@ test('server markup hydrates with stable ids before adjusting to the container',
   parent.remove();
 });
 
-test.skip('scatter navigates in ascending x without reordering the table (pending core PR #23)', () => {
+test('scatter navigates in ascending x without reordering the table', () => {
   const rows = [{ x: 12, y: 2 }, { x: 4, y: 3 }, { x: 8, y: 6 }];
   const change = vi.fn();
   render(<Chart data={rows} x="x" series={[{ key: 'y' }]} width={480} onActiveChange={change}><Scatter /></Chart>);
