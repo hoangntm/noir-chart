@@ -1,5 +1,6 @@
 import {
   lstat,
+  link,
   mkdir,
   open,
   realpath,
@@ -18,12 +19,14 @@ import {
 } from './shared.js';
 import type { Config, Context } from './shared.js';
 import type { ResolvedItem } from './registry.js';
+import { PathKeys } from './path-case.js';
 
 type Decision = 'created' | 'overwritten' | 'unchanged' | 'skipped';
 interface Write {
   path: string;
   content: string;
   action: Decision;
+  current: string | undefined;
 }
 
 export async function safePath(
@@ -99,6 +102,8 @@ async function atomicWrite(
   path: string,
   content: string,
   signal: AbortSignal,
+  beforeWrite: () => Promise<void>,
+  create: boolean,
 ): Promise<void> {
   signal.throwIfAborted();
   await mkdir(dirname(path), { recursive: true });
@@ -115,8 +120,22 @@ async function atomicWrite(
       await file.close();
     }
     signal.throwIfAborted();
-    await rename(temp, path);
-    owned = false;
+    await beforeWrite();
+    signal.throwIfAborted();
+    if (create) {
+      try {
+        // A hard link publishes the complete file without replacing a concurrent creation.
+        await link(temp, path);
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code !== 'EEXIST') throw cause;
+        throw new CliError(4, `A file appeared during install: ${path}.`, {
+          cause,
+        });
+      }
+    } else {
+      await rename(temp, path);
+      owned = false;
+    }
   } finally {
     if (owned) await rm(temp, { force: true });
   }
@@ -124,12 +143,15 @@ async function atomicWrite(
 
 export class WritePlan {
   readonly #writes = new Map<string, Write>();
+  readonly #paths: PathKeys;
   #overwriteAll = false;
 
   constructor(
     private readonly ctx: Context,
     private readonly overwrite = false,
-  ) {}
+  ) {
+    this.#paths = new PathKeys(ctx.cwd);
+  }
 
   async #current(path: string, code: number): Promise<string | undefined> {
     try {
@@ -151,7 +173,8 @@ export class WritePlan {
   }
 
   async edit(path: string, content: string): Promise<void> {
-    const registryWrite = this.#writes.get(path);
+    const key = await this.#paths.key(path);
+    const registryWrite = this.#writes.get(key);
     if (registryWrite && lf(registryWrite.content) !== lf(content)) {
       throw new CliError(
         4,
@@ -161,11 +184,14 @@ export class WritePlan {
     const current = await this.#current(path, 3);
     const action = fileDecision(current, content, true);
     if (action !== 'conflict')
-      this.#writes.set(path, { path, content, action });
+      this.#writes.set(key, { path, content, action, current });
   }
 
-  async #decide(path: string, content: string): Promise<Decision> {
-    const current = await this.#current(path, 4);
+  async #decide(
+    path: string,
+    content: string,
+    current: string | undefined,
+  ): Promise<Decision> {
     const action = fileDecision(
       current,
       content,
@@ -196,7 +222,6 @@ export class WritePlan {
     items: ResolvedItem[],
     override?: string,
   ): Promise<void> {
-    const seen = new Map<string, string>();
     for (const { item, dependency } of items) {
       for (const file of item.files) {
         const path = await resolveTarget(
@@ -206,15 +231,16 @@ export class WritePlan {
           override,
         );
         const content = lf(file.content);
-        if (seen.has(path)) {
-          if (seen.get(path) !== content)
+        const key = await this.#paths.key(path);
+        const planned = this.#writes.get(key);
+        if (planned) {
+          if (planned.content !== content)
             throw new CliError(
               4,
               `Multiple registry files target ${relative(this.ctx.cwd, path)}.`,
             );
           continue;
         }
-        seen.set(path, content);
         if (
           override !== undefined &&
           dependency &&
@@ -224,48 +250,65 @@ export class WritePlan {
             this.ctx.cwd,
             config,
             file.target,
-          );
-          if (
-            original !== path &&
-            (await this.#current(original, 4)) !== undefined
-          ) {
+          )
+            .then(async (candidate) =>
+              (await this.#current(candidate, 4)) === undefined
+                ? undefined
+                : candidate,
+            )
+            .catch(() => undefined);
+          if (original && (await this.#paths.key(original)) !== key) {
             this.ctx.warn(
               `${item.name} already exists at ${relative(this.ctx.cwd, original)}; installing its requested copy at ${relative(this.ctx.cwd, path)}.`,
             );
           }
         }
-        const action = await this.#decide(path, content);
-        this.#writes.set(path, { path, content, action });
+        const current = await this.#current(path, 4);
+        const action = await this.#decide(path, content, current);
+        this.#writes.set(key, { path, content, action, current });
       }
     }
   }
 
   async write(): Promise<void> {
     this.validate();
-    for (const { path, content, action } of this.#writes.values()) {
-      if (action === 'created' || action === 'overwritten') {
-        const verified = await safePath(
-          this.ctx.cwd,
-          relative(this.ctx.cwd, path).replace(/\\/g, '/'),
+    const changes = [...this.#writes.values()].filter(
+      ({ action }) => action === 'created' || action === 'overwritten',
+    );
+    const verify = async ({ path, current }: Write) => {
+      const display = relative(this.ctx.cwd, path);
+      const verified = await safePath(
+        this.ctx.cwd,
+        display.replace(/\\/g, '/'),
+        4,
+      );
+      if (verified !== path || (await this.#current(verified, 4)) !== current) {
+        throw new CliError(
           4,
+          `File target changed during install: ${display}.`,
         );
-        if (verified !== path)
-          throw new CliError(
-            4,
-            `File target changed during install: ${relative(this.ctx.cwd, path)}.`,
-          );
-        await atomicWrite(verified, content, this.ctx.signal);
       }
+    };
+    for (const change of changes) await verify(change);
+    for (const change of changes) {
+      await atomicWrite(
+        change.path,
+        change.content,
+        this.ctx.signal,
+        () => verify(change),
+        change.action === 'created',
+      );
     }
   }
 
   validate(): void {
-    for (const path of this.#writes.keys()) {
-      for (let dir = dirname(path); dir !== this.ctx.cwd; dir = dirname(dir)) {
-        if (this.#writes.has(dir)) {
+    for (const [key, { path }] of this.#writes) {
+      for (let dir = dirname(key); dir !== this.ctx.cwd; dir = dirname(dir)) {
+        const ancestor = this.#writes.get(dir);
+        if (ancestor) {
           throw new CliError(
             4,
-            `Conflicting file targets: ${relative(this.ctx.cwd, dir)} and ${relative(this.ctx.cwd, path)}.`,
+            `Conflicting file targets: ${relative(this.ctx.cwd, ancestor.path)} and ${relative(this.ctx.cwd, path)}.`,
           );
         }
       }

@@ -1,5 +1,5 @@
 import * as readline from 'node:readline';
-import { dirname, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import type { ParseArgsConfig } from 'node:util';
@@ -7,11 +7,10 @@ import { WritePlan, resolveTarget, safePath } from './files.js';
 import { themeCss } from './styles.js';
 import { install, installPlan } from './install.js';
 import {
-  angularOptions,
+  angularWithAdapter,
   detectConfig,
   detectFramework,
   detectManager,
-  projectJson,
   readConfig,
   readCss,
   readPackage,
@@ -28,6 +27,7 @@ import {
   isFramework,
   lf,
   missing,
+  projectPath,
   readOptional,
 } from './shared.js';
 import type { Config, Context, Framework, Manager } from './shared.js';
@@ -102,9 +102,15 @@ async function cssEdits(
   init: boolean,
   manager: Manager,
 ): Promise<void> {
-  if (!init && !items.some((item) => item.cssVars || item.css)) return;
+  const needsCss = init || items.some((item) => item.cssVars || item.css);
+  // A CSS-free revision can still remove a block from the configured stylesheet.
+  const cssPath = projectPath(ctx.cwd, config.style.css, 3);
   const path = await safePath(ctx.cwd, config.style.css, 3);
-  let content = await readCss(ctx.cwd, config.style.css);
+  const original = needsCss
+    ? await readCss(ctx.cwd, config.style.css)
+    : await readOptional(cssPath);
+  if (original === undefined) return;
+  let content = original;
   if (init && config.style.tailwind) {
     content = lf(content);
     const imported = tailwindImport(content);
@@ -128,24 +134,21 @@ async function cssEdits(
       content = `${content.slice(0, end)}${semicolon}\n${directive}${newline}${remainder}`;
     }
   } else if (init && config.framework === 'angular') {
-    const angular = await projectJson(ctx.cwd, 'angular.json');
-    const build = angular && angularOptions(angular);
-    if (!build)
-      throw new CliError(3, 'Angular build options not found in angular.json.');
-    const styles: unknown[] = Array.isArray(build.styles) ? build.styles : [];
-    const adapter = 'node_modules/@noir-ui/chart-angular/styles.css';
-    if (!styles.some((style: unknown) => style === adapter)) {
-      build.styles = [adapter, ...styles];
-      await plan.edit(
-        await safePath(ctx.cwd, 'angular.json', 3),
-        formatJson(angular),
-      );
+    const directory = await resolveAdapterDirectory(
+      ctx.cwd,
+      config.framework,
+      manager,
+    );
+    const adapter = relative(ctx.cwd, join(directory, 'styles.css'))
+      .split(sep)
+      .join('/');
+    const angular = await angularWithAdapter(ctx.cwd, adapter);
+    if (angular !== undefined) {
+      await plan.edit(await safePath(ctx.cwd, 'angular.json', 3), angular);
     }
   }
-  await plan.edit(
-    path,
-    await themeCss(content, items, config.style.tailwind, ctx),
-  );
+  const updated = await themeCss(content, items, config.style.tailwind, ctx);
+  if (updated !== original) await plan.edit(path, updated);
 }
 
 async function initOrAdd(

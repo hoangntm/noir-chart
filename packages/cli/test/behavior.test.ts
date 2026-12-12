@@ -379,6 +379,66 @@ test('keeps other installed CSS blocks and replaces each item independently', as
   expect(updated).not.toContain('color: blue;');
 });
 
+test('keeps the default palette when the only local color is conditional', async () => {
+  const conditional =
+    '@media (prefers-contrast: more) { :root { --chart-1: lime; } }';
+  const warn = vi.fn();
+  const output = await themeCss(
+    conditional,
+    [theme],
+    false,
+    context(root, { warn }),
+  );
+  expect(output).toContain(conditional);
+  expect(output).toContain('--chart-1: red;');
+  expect(warn).not.toHaveBeenCalled();
+});
+
+test('keeps mixed selector branches when replacing or preserving a global color', async () => {
+  const source = ':root, :host { --chart-1: green; color: inherit; }';
+  const keep = await themeCss(source, [theme], false, context(root));
+  expect(keep).toContain(source);
+  expect(keep).not.toContain('--chart-1: red;');
+  const ask = vi.fn().mockResolvedValue('y');
+  const replace = await themeCss(
+    source,
+    [theme],
+    false,
+    context(root, { yes: false, ask }),
+  );
+  expect(replace).toContain(':root, :host {  color: inherit; }');
+  expect(replace).toContain(':host { --chart-1: green; }');
+  expect(replace).toContain('--chart-1: red;');
+  expect(ask).toHaveBeenCalledOnce();
+});
+
+test.each(['appeared', 'changed'])(
+  'preserves a destination that %s after planning',
+  async (change) => {
+    const relative = 'src/components/charts/chart.tsx';
+    if (change === 'changed') await put(root, relative, 'approved original');
+    const plan = new WritePlan(context(root), change === 'changed');
+    const item = validateItem(
+      {
+        ...source('chart'),
+        files: [
+          {
+            path: 'chart.tsx',
+            target: '@components/charts/chart.tsx',
+            type: 'registry:component',
+            content: 'registry',
+          },
+        ],
+      },
+      'chart',
+    );
+    await plan.items(reactConfig, [{ item, dependency: false }]);
+    const path = await put(root, relative, 'new local edit');
+    await expect(plan.write()).rejects.toMatchObject({ code: 4 });
+    expect(await readFile(path, 'utf8')).toBe('new local edit');
+  },
+);
+
 test('replaces colliding values only after approval and omits Tailwind mappings for plain CSS', async () => {
   const source = ':root { color: white; --chart-1: green; padding: 0; }\n';
   const ask = vi.fn().mockResolvedValue('');

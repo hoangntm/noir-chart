@@ -81,3 +81,38 @@ test('rejects Angular bindings that differ from the shared React and Angular con
     'angular/fixture-panel: Public input caption expected required string, got required number.',
   );
 }, 30_000);
+
+test.each([
+  [
+    'branch-specific required props',
+    '({ caption }: ({ caption: string; emphasis?: boolean } & ({ first: number } | { second: number })))',
+    'Public input first expected absent, got required number.',
+  ],
+  [
+    'nested any',
+    '({ caption }: { caption: string; emphasis?: any[] })',
+    'Public input emphasis expected optional boolean | undefined, got optional any[] | undefined.',
+  ],
+])(
+  'rejects React %s against the shared input contract',
+  async (name, signature, expected) => {
+    const path = 'react/fixture-panel/fixture-panel.tsx';
+    await put(
+      root,
+      path,
+      `'use client';\nexport function FixturePanel${signature} { return <span>{caption}</span>; }\n`,
+    );
+    if (name === 'nested any') {
+      await put(
+        root,
+        'shared/fixture-panel.inputs.ts',
+        'export interface Inputs { caption: string; emphasis?: string[] }',
+      );
+      expected = expected.replace('optional boolean', 'optional string[]');
+    }
+    await expect(
+      buildRegistry({ fixtures: true, sourceDirectory: root, output }),
+    ).rejects.toThrow(`react/fixture-panel: ${expected}`);
+  },
+  30_000,
+);

@@ -75,18 +75,51 @@ function properties(checker, type, location) {
   );
 }
 
+function containsAny(checker, type, seen = new Set()) {
+  if (type.flags & ts.TypeFlags.Any) return true;
+  if (seen.has(type)) return false;
+  seen.add(type);
+  const child = (type) => containsAny(checker, type, seen);
+  if (type.isUnionOrIntersection()) return type.types.some(child);
+  if (!(type.flags & ts.TypeFlags.Object)) return false;
+  if (type.objectFlags & ts.ObjectFlags.Reference) {
+    if (checker.getTypeArguments(type).some(child)) return true;
+    // Type arguments cover standard generic containers without traversing their library methods.
+    if (
+      type.target.symbol?.declarations?.some((node) =>
+        /[\\/]typescript[\\/]lib[\\/]lib\..*\.d\.ts$/.test(
+          node.getSourceFile().fileName,
+        ),
+      )
+    )
+      return false;
+  }
+  if (
+    type
+      .getProperties()
+      .some((property) => child(checker.getTypeOfSymbol(property)))
+  )
+    return true;
+  if (checker.getIndexInfosOfType(type).some(({ type }) => child(type)))
+    return true;
+  return [...type.getCallSignatures(), ...type.getConstructSignatures()].some(
+    (signature) =>
+      signature
+        .getParameters()
+        .some((parameter) => child(checker.getTypeOfSymbol(parameter))) ||
+      child(signature.getReturnType()),
+  );
+}
+
 function sameType(checker, a, b, optional) {
+  if (containsAny(checker, a) || containsAny(checker, b)) return false;
   const members = (type) =>
     (type.isUnion() ? type.types : [type]).filter(
       (member) => !optional || !(member.flags & ts.TypeFlags.Undefined),
     );
   const assignable = (left, right) =>
-    members(left).every(
-      (type) =>
-        !(type.flags & ts.TypeFlags.Any) &&
-        members(right).some((target) =>
-          checker.isTypeAssignableTo(type, target),
-        ),
+    members(left).every((type) =>
+      members(right).some((target) => checker.isTypeAssignableTo(type, target)),
     );
   return assignable(a, b) && assignable(b, a);
 }
@@ -120,9 +153,9 @@ function checkContract({ framework, name, program, angular, entry, contract }) {
     checker.getDeclaredTypeOfSymbol(contractType),
     contractType.declarations[0],
   );
-  let actual;
+  let branches;
   if (framework === 'angular') {
-    actual = angularInputs(checker, angular.compiler, component);
+    branches = [angularInputs(checker, angular.compiler, component)];
   } else {
     const declaration = component.valueDeclaration;
     const signature = checker
@@ -131,12 +164,17 @@ function checkContract({ framework, name, program, angular, entry, contract }) {
     if (!signature)
       throw new Error('The React export must be a component function.');
     const props = signature.getParameters()[0];
-    actual = properties(
-      checker,
-      props && checker.getTypeOfSymbolAtLocation(props, declaration),
-      declaration,
+    const type = props && checker.getTypeOfSymbolAtLocation(props, declaration);
+    if (type && type.flags & ts.TypeFlags.Any)
+      throw new Error('React props must have a public input type.');
+    branches = (type?.isUnion() ? type.types : [type]).map((branch) =>
+      properties(checker, branch, declaration),
     );
   }
+  for (const actual of branches) checkInputs(checker, expected, actual);
+}
+
+function checkInputs(checker, expected, actual) {
   for (const key of new Set([...expected.keys(), ...actual.keys()])) {
     const wanted = expected.get(key);
     const found = actual.get(key);

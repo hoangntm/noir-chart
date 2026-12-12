@@ -16,7 +16,15 @@ import {
   test,
 } from 'vitest';
 import { buildRegistry } from '../../../scripts/build-registry.mjs';
-import { project, put, reactConfig, reactPackage, temp } from './fixtures.js';
+import { jsonc } from '../src/jsonc.js';
+import {
+  angularPackage,
+  project,
+  put,
+  reactConfig,
+  reactPackage,
+  temp,
+} from './fixtures.js';
 
 test.each([false, true])(
   'rejects planned file and directory collisions with dry-run=%s',
@@ -186,6 +194,132 @@ async function addProject() {
     registry: 'https://unused.example.test/r',
   });
 }
+
+test('removes a resolved item’s managed CSS block when its revision drops styles', async () => {
+  await addProject();
+  const item = (name: string, css?: object) => ({
+    name,
+    type: 'registry:component',
+    meta: { framework: 'react' },
+    css,
+  });
+  await put(
+    root,
+    'theme.json',
+    item('chart-theme', { ':root': { '--chart-1': 'red' } }),
+  );
+  await put(root, 'badge.json', item('badge', { '.badge': { color: 'blue' } }));
+  const css = join(root, reactConfig.style.css);
+  expect(
+    (await cli(['add', './theme.json', './badge.json', '--no-install'])).code,
+  ).toBe(0);
+  expect(await readFile(css, 'utf8')).toContain(
+    '/* noir-chart:item:badge:start */',
+  );
+  await put(root, 'badge.json', item('badge'));
+  expect((await cli(['add', './badge.json', '--no-install'])).code).toBe(0);
+  const updated = await readFile(css, 'utf8');
+  expect(updated).not.toContain('noir-chart:item:badge');
+  expect(updated).not.toContain('color: blue');
+  expect(updated).toContain('/* noir-chart:theme:start */');
+  expect(updated).toContain('--chart-1: red;');
+});
+
+test('uses hoisted adapter paths for pnpm YAML and npm Angular styles', async () => {
+  const react = join(root, 'apps/react');
+  await put(
+    root,
+    'pnpm-workspace.yaml',
+    'packages: [apps/*]\nnodeLinker: "hoisted" # workspace linker\n',
+  );
+  const css = await project(react, 'next-tailwind', {
+    packageManager: 'pnpm@10.34.10',
+  });
+  expect(
+    (await cli(['init', '--yes', '--no-install'], {}, [], react)).code,
+  ).toBe(0);
+  expect(await readFile(join(react, css), 'utf8')).toContain(
+    '@source "../../../../node_modules/@noir-ui/chart-react";',
+  );
+
+  const angular = join(root, 'apps/angular');
+  await put(root, 'package.json', { private: true, workspaces: ['apps/*'] });
+  await project(angular, 'angular', {
+    ...angularPackage,
+    packageManager: 'npm@11.0.0',
+  });
+  await put(
+    root,
+    'node_modules/@noir-ui/chart-angular/styles.css',
+    '/* hoisted */',
+  );
+  expect(
+    (await cli(['init', '--yes', '--no-install'], {}, [], angular)).code,
+  ).toBe(0);
+  const config = await readFile(join(angular, 'angular.json'), 'utf8');
+  expect(config).toContain(
+    '../../node_modules/@noir-ui/chart-angular/styles.css',
+  );
+});
+
+test('initializes an Angular JSONC workspace and preserves its comments and trailing commas', async () => {
+  await project(root, 'angular');
+  const source = `{
+  // keep the fake "styles": ["unrelated.css"] here
+  "projects": { "demo": { "projectType": "application", "targets": { "build": { "options": {
+    "styles": [
+      /* user global stylesheet */
+      "src/styles.scss", // keep trailing comma
+    ],
+    "outputPath": "dist/demo",
+  } } } } },
+}\n`;
+  const file = await put(root, 'angular.json', source);
+  const init = () => cli(['init', '--yes', '--no-install']);
+  expect((await init()).code).toBe(0);
+  const result = await readFile(file, 'utf8');
+  expect(
+    result.replace(
+      '\n      "node_modules/@noir-ui/chart-angular/styles.css",',
+      '',
+    ),
+  ).toBe(source);
+  expect(jsonc(result)).toMatchObject({
+    projects: {
+      demo: {
+        targets: {
+          build: {
+            options: {
+              styles: [
+                'node_modules/@noir-ui/chart-angular/styles.css',
+                'src/styles.scss',
+              ],
+            },
+          },
+        },
+      },
+    },
+  });
+  expect((await init()).code).toBe(0);
+  expect(await readFile(file, 'utf8')).toBe(result);
+});
+
+test('installs dependencies at --path when their default destination is unusable', async () => {
+  await addProject();
+  const blocked = await put(root, 'src/components', 'local file');
+  const result = await cli([
+    'add',
+    'fixture-panel',
+    '--path',
+    'src/alternate',
+    '--no-install',
+  ]);
+  expect(result.code).toBe(0);
+  expect(
+    await readFile(join(root, 'src/alternate/fixture-label.tsx'), 'utf8'),
+  ).toContain('fixtureLabel');
+  expect(await readFile(blocked, 'utf8')).toBe('local file');
+});
 
 test('builds deterministic inlined items with hashes and fileless catalog and manifest entries', async () => {
   const itemPath = 'r/react/fixture-panel.json';

@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   configName,
@@ -22,6 +22,7 @@ import type {
   Manager,
 } from './shared.js';
 import { minimum } from './ranges.js';
+import { jsonc, prependJsoncArrayString } from './jsonc.js';
 
 const cssCandidates = [
   'src/app/globals.css',
@@ -192,9 +193,22 @@ export async function resolveAdapterDirectory(
         manager === 'pnpm'
           ? await readOptional(join(dir, '.npmrc'))
           : undefined;
+      const workspace =
+        manager === 'pnpm'
+          ? await readOptional(join(dir, 'pnpm-workspace.yaml'))
+          : undefined;
+      const yamlLinker =
+        /^(?:nodeLinker|["']nodeLinker["']):[\t ]*["']?(\w+)["']?[\t ]*(?:#.*)?$/m.exec(
+          workspace ?? '',
+        )?.[1];
+      const iniLinker =
+        /^[\t ]*node-linker[\t ]*=[\t ]*["']?(\w+)["']?[\t ]*(?:[;#].*)?$/m.exec(
+          npmrc ?? '',
+        )?.[1];
       if (
         manager === 'npm' ||
-        /^\s*node-linker\s*=\s*hoisted\s*$/m.test(npmrc ?? '')
+        (process.env.npm_config_node_linker ?? yamlLinker ?? iniLinker) ===
+          'hoisted'
       )
         return candidate;
       break;
@@ -287,41 +301,164 @@ export async function detectManager(
   return isManager(fallback) ? fallback : 'npm';
 }
 
-export function angularOptions(config: JsonObject): JsonObject | undefined {
+function angularBuild(config: JsonObject) {
   const projects = dict(config.projects);
-  const options = (project: unknown) => {
-    const candidate = dict(project);
-    const build = dict(dict(candidate.architect ?? candidate.targets).build);
-    return object(build.options) ? build.options : undefined;
+  const options = (name: string) => {
+    const candidate = dict(projects[name]);
+    const key = candidate.architect == null ? 'targets' : 'architect';
+    const build = dict(dict(candidate[key]).build);
+    if (object(build.options))
+      return {
+        options: build.options,
+        path: ['projects', name, key, 'build', 'options'],
+      };
   };
   if (typeof config.defaultProject === 'string')
-    return options(projects[config.defaultProject]);
-  const applications = Object.values(projects).filter(
-    (project) => dict(project).projectType === 'application',
+    return options(config.defaultProject);
+  const names = Object.keys(projects);
+  const applications = names.filter(
+    (name) => dict(projects[name]).projectType === 'application',
   );
-  return [...applications, ...Object.values(projects)]
-    .map(options)
-    .find(Boolean);
+  return [...applications, ...names].map(options).find(Boolean);
 }
 
-function jsonc(source: string): JsonObject {
-  // Match quoted strings first so comment markers and commas inside strings stay intact.
-  const tokens = /"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g;
-  const withoutComments = source.replace(tokens, (token) =>
-    token.startsWith('"') ? token : ' ',
-  );
-  return dict(
-    JSON.parse(
-      withoutComments.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (token) =>
-        token === ',' ? '' : token,
-      ),
-    ),
-  );
+async function readAngular(root: string) {
+  const source = await readOptional(join(root, 'angular.json'));
+  if (source === undefined) return;
+  try {
+    return { source, config: jsonc(source) };
+  } catch (cause) {
+    throw new CliError(3, 'Invalid angular.json.', { cause });
+  }
+}
+
+export async function angularWithAdapter(
+  root: string,
+  adapter: string,
+): Promise<string | undefined> {
+  const angular = await readAngular(root);
+  const build = angular && angularBuild(angular.config);
+  if (!build)
+    throw new CliError(3, 'Angular build options not found in angular.json.');
+  const styles = build.options.styles;
+  if (Array.isArray(styles) && styles.includes(adapter)) return;
+  try {
+    return prependJsoncArrayString(
+      angular.source,
+      build.path,
+      'styles',
+      adapter,
+    );
+  } catch (cause) {
+    throw new CliError(3, 'Cannot edit styles in angular.json.', { cause });
+  }
 }
 
 interface Aliases {
   baseUrl?: string;
   paths?: { directory: string; entries: JsonObject };
+}
+
+async function configFile(path: string): Promise<string | undefined> {
+  for (const candidate of path.endsWith('.json')
+    ? [path]
+    : [path, `${path}.json`]) {
+    try {
+      if ((await stat(candidate)).isFile()) return candidate;
+    } catch (error) {
+      if (!missing(error)) throw error;
+    }
+  }
+}
+
+function exportedConfig(
+  exports: unknown,
+  subpath: string,
+): { target: unknown; wildcard: string } {
+  if (
+    !object(exports) ||
+    !Object.keys(exports).some((key) => key.startsWith('.'))
+  ) {
+    return { target: subpath === '.' ? exports : undefined, wildcard: '' };
+  }
+  if (Object.hasOwn(exports, subpath))
+    return { target: exports[subpath], wildcard: '' };
+  const patterns = Object.keys(exports)
+    .filter((key) => key.includes('*'))
+    .sort((a, b) => b.indexOf('*') - a.indexOf('*') || b.length - a.length);
+  for (const pattern of patterns) {
+    const [prefix, suffix] = pattern.split('*');
+    if (
+      subpath.startsWith(prefix) &&
+      subpath.endsWith(suffix) &&
+      subpath.length >= prefix.length + suffix.length
+    ) {
+      return {
+        target: exports[pattern],
+        wildcard: subpath.slice(prefix.length, subpath.length - suffix.length),
+      };
+    }
+  }
+  return { target: undefined, wildcard: '' };
+}
+
+function* configExports(target: unknown, wildcard: string): Generator<string> {
+  if (typeof target === 'string') {
+    if (target.startsWith('./')) yield target.replaceAll('*', wildcard);
+  } else if (Array.isArray(target)) {
+    for (const alternative of target)
+      yield* configExports(alternative, wildcard);
+  } else if (object(target)) {
+    for (const [condition, value] of Object.entries(target)) {
+      if (['types', 'node', 'require', 'default'].includes(condition))
+        yield* configExports(value, wildcard);
+    }
+  }
+}
+
+async function resolveExtendedConfig(
+  dir: string,
+  specifier: string,
+): Promise<string | undefined> {
+  const spec = specifier.replace(/\\/g, '/');
+  if (isAbsolute(spec) || spec.startsWith('./') || spec.startsWith('../'))
+    return configFile(resolve(dir, spec));
+  const match = /^((?:@[\w.-]+\/)?[\w.-]+)(?:\/(.+))?$/.exec(spec);
+  if (!match || spec.split('/').some((part) => part === '.' || part === '..'))
+    return;
+  const [, name, subpath] = match;
+  for (let parent = dir; ; parent = dirname(parent)) {
+    const directory = join(parent, 'node_modules', name);
+    const packageJson = await projectJson(directory, 'package.json');
+    if (packageJson?.exports != null) {
+      const { target, wildcard } = exportedConfig(
+        packageJson.exports,
+        subpath ? `./${subpath}` : '.',
+      );
+      for (const candidate of configExports(target, wildcard)) {
+        const path = resolve(directory, candidate);
+        if (!within(directory, path)) continue;
+        const config = await configFile(path);
+        if (config) return realpath(config);
+      }
+    } else {
+      const candidate = subpath ? join(directory, subpath) : directory;
+      const file = await configFile(candidate);
+      if (file) return realpath(file);
+      const metadata = subpath
+        ? await projectJson(candidate, 'package.json')
+        : packageJson;
+      if (typeof metadata?.tsconfig === 'string') {
+        const declared = await configFile(
+          resolve(candidate, metadata.tsconfig),
+        );
+        if (declared) return realpath(declared);
+      }
+      const fallback = await configFile(join(candidate, 'tsconfig.json'));
+      if (fallback) return realpath(fallback);
+    }
+    if (dirname(parent) === parent) return;
+  }
 }
 
 async function aliases(
@@ -344,18 +481,16 @@ async function aliases(
     : [config.extends];
   let inherited: Aliases = {};
   for (const parent of parents) {
-    if (
-      typeof parent !== 'string' ||
-      (!parent.startsWith('.') && !isAbsolute(parent))
-    )
-      continue;
-    const absolute = resolve(dir, parent);
+    if (typeof parent !== 'string') continue;
+    const absolute = await resolveExtendedConfig(dir, parent);
+    if (!absolute)
+      throw new CliError(
+        3,
+        `Cannot resolve TypeScript config ${parent} from ${path}.`,
+      );
     inherited = {
       ...inherited,
-      ...(await aliases(
-        absolute.endsWith('.json') ? absolute : `${absolute}.json`,
-        new Set(visited),
-      )),
+      ...(await aliases(absolute, new Set(visited))),
     };
   }
   const options = dict(config.compilerOptions);
@@ -422,14 +557,14 @@ async function detectCss(
 ): Promise<string> {
   const configured = dict(shadcn.tailwind).css;
   if (typeof configured === 'string' && configured) return configured;
-  const styles = angularOptions(angular)?.styles;
+  const styles = angularBuild(angular)?.options.styles;
   if (Array.isArray(styles)) {
     for (const style of styles) {
       const path = typeof style === 'string' ? style : dict(style).input;
       if (
         typeof path === 'string' &&
         /\.(css|scss)$/.test(path) &&
-        !path.startsWith('node_modules/')
+        !/^(?:\.\.?\/)*node_modules\//.test(path)
       )
         return path;
     }
@@ -456,9 +591,7 @@ export async function detectConfig(
 ): Promise<Config> {
   const shadcn = (await projectJson(ctx.cwd, 'components.json')) ?? {};
   const angular =
-    framework === 'angular'
-      ? ((await projectJson(ctx.cwd, 'angular.json')) ?? {})
-      : {};
+    framework === 'angular' ? ((await readAngular(ctx.cwd))?.config ?? {}) : {};
   const css = await detectCss(ctx, shadcn, angular);
   const source = await readCss(ctx.cwd, css);
   const version =

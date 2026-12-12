@@ -7,10 +7,18 @@ const selectors = {
   dark: '.dark, [data-theme="dark"]',
   theme: '@theme inline',
 };
-type Mode = keyof typeof selectors;
+interface Selector {
+  source: string;
+  global?: string;
+}
+interface Rule {
+  selectors: Selector[];
+  conditions: string[];
+  end: number;
+}
 interface Declaration {
   name: string;
-  mode: Mode;
+  rule: Rule;
   start: number;
   end: number;
 }
@@ -33,34 +41,39 @@ function cssLines(rules: CssRules, indent = ''): string[] {
   });
 }
 
-function globalMode(
-  header: string,
-  ancestors: (Mode | 'scoped' | undefined)[],
-): Mode | 'scoped' | undefined {
-  const parent = ancestors.at(-1);
-  if (/^@(layer|media|supports|container)(?:\s|\()/.test(header)) return parent;
-  if (ancestors.some(Boolean)) return 'scoped';
-  const parts = header.split(',').map((part) => part.trim());
-  if (parts.every((part) => part === ':root')) return 'light';
-  if (
-    parts.every(
-      (part) =>
-        part === '.dark' ||
-        /^\[\s*data-theme\s*=\s*(?:"dark"|'dark'|dark)\s*\]$/.test(part),
-    )
-  )
-    return 'dark';
-  return 'scoped';
+const cssTokens =
+  /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\[\s\S]|[()[\]{};,]/g;
+
+function selectorList(header: string): Selector[] {
+  const selectors: Selector[] = [];
+  let start = 0;
+  let depth = 0;
+  function add(end: number) {
+    const source = header.slice(start, end).trim();
+    const selector = source.replace(/\/\*[\s\S]*?\*\//g, ' ').trim();
+    let global;
+    if (selector === ':root' || selector === '.dark') global = selector;
+    if (/^\[\s*data-theme\s*=\s*(?:"dark"|'dark'|dark)\s*\]$/.test(selector))
+      global = '[data-theme="dark"]';
+    selectors.push({ source, global });
+  }
+  for (const { 0: token, index } of header.matchAll(cssTokens)) {
+    if (token === '(' || token === '[') depth++;
+    if (token === ')' || token === ']') depth--;
+    if (token !== ',' || depth) continue;
+    add(index);
+    start = index + 1;
+  }
+  add(header.length);
+  return selectors;
 }
 
 function paletteDeclarations(css: string): Declaration[] {
-  const tokens =
-    /\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\[\s\S]|[()[\]{};]/g;
   const declarations: Declaration[] = [];
-  const frames: (Mode | 'scoped' | undefined)[] = [];
+  const frames: { rule?: Rule; condition?: string; scoped?: boolean }[] = [];
   let start = 0;
   let grouped = 0;
-  for (const { 0: token, index } of css.matchAll(tokens)) {
+  for (const { 0: token, index } of css.matchAll(cssTokens)) {
     if (token === '(' || token === '[') grouped++;
     if (token === ')' || token === ']') grouped--;
     if (grouped || !['{', '}', ';'].includes(token)) continue;
@@ -69,37 +82,88 @@ function paletteDeclarations(css: string): Declaration[] {
     const prefix = /^(?:\s|\/\*[\s\S]*?\*\/)*/.exec(raw)?.[0].length ?? 0;
     const statement = raw.slice(prefix);
     if (token === '{') {
-      frames.push(
-        globalMode(statement.replace(/\/\*[\s\S]*?\*\//g, ' ').trim(), frames),
-      );
+      const header = statement.trim();
+      if (/^@layer(?:\s|$)/.test(header)) frames.push({});
+      else if (
+        /^@(media|supports|container|scope|starting-style)(?:\s|\(|$)/.test(
+          header,
+        )
+      )
+        frames.push({ condition: header });
+      else if (
+        header.startsWith('@') ||
+        frames.some(({ rule, scoped }) => rule || scoped)
+      )
+        frames.push({ scoped: true });
+      else
+        frames.push({
+          rule: {
+            selectors: selectorList(header),
+            conditions: frames.flatMap(({ condition }) =>
+              condition ? [condition] : [],
+            ),
+            end: 0,
+          },
+        });
     } else {
-      const mode = frames.at(-1);
+      const rule = frames.at(-1)?.rule;
       const name = /^(--chart-\d+)\s*:/.exec(statement)?.[1];
-      if (mode && mode !== 'scoped' && name)
+      if (rule?.selectors.some(({ global }) => global) && name)
         declarations.push({
           name,
-          mode,
+          rule,
           start: start + prefix,
           end: index + Number(token === ';'),
         });
-      if (token === '}') frames.pop();
+      if (token === '}') {
+        if (rule) rule.end = index + 1;
+        frames.pop();
+      }
     }
     start = index + 1;
   }
-  return declarations;
+  return declarations.filter(({ rule }) => rule.end > 0);
 }
 
 function removeDeclarations(
   source: string,
   declarations: Declaration[],
+  remove: (key: string) => boolean,
 ): string {
+  const edits: { start: number; end: number; text: string }[] = [];
+  const retained = new Map<number, string[]>();
+  for (const declaration of declarations) {
+    const { start, end, rule } = declaration;
+    const keep = rule.selectors.filter(
+      ({ global }) => !global || !remove(paletteKey(declaration, global)),
+    );
+    if (keep.length === rule.selectors.length) continue;
+    edits.push({ start, end, text: '' });
+    if (!keep.length) continue;
+    const body = source.slice(start, end).replace(/;?\s*$/, ';');
+    const rules = retained.get(rule.end) ?? [];
+    rules.push(`\n${keep.map(({ source }) => source).join(', ')} { ${body} }`);
+    retained.set(rule.end, rules);
+  }
+  for (const [position, rules] of retained)
+    edits.push({ start: position, end: position, text: rules.join('') });
   let cursor = 0;
   let result = '';
-  for (const { start, end } of declarations) {
-    result += source.slice(cursor, start);
+  for (const { start, end, text } of edits.sort((a, b) => a.start - b.start)) {
+    result += source.slice(cursor, start) + text;
     cursor = end;
   }
   return result + source.slice(cursor);
+}
+
+function paletteKey({ rule, name }: Declaration, selector: string): string {
+  return JSON.stringify([...rule.conditions, selector, name]);
+}
+
+function keys(declaration: Declaration): string[] {
+  return declaration.rule.selectors.flatMap(({ global }) =>
+    global ? [paletteKey(declaration, global)] : [],
+  );
 }
 
 function fragments(source: string): Fragment[] {
@@ -155,25 +219,24 @@ export async function themeCss(
   tailwind: boolean,
   ctx: Context,
 ): Promise<string> {
-  const styles = items
-    .filter((item) => item.cssVars || item.css)
-    .map((item) => itemStyles(item, tailwind));
+  const styles = items.map((item) => itemStyles(item, tailwind));
   if (!styles.length) return source;
   const parts = fragments(lf(source));
   const supplied = new Set(
-    styles.flatMap(({ declarations }) =>
-      declarations.map(({ mode, name }) => `${mode}/${name}`),
-    ),
+    styles.flatMap(({ declarations }) => declarations.flatMap(keys)),
   );
   const local = parts.map(({ key, text }) =>
     key
       ? []
-      : paletteDeclarations(text).filter(({ mode, name }) =>
-          supplied.has(`${mode}/${name}`),
+      : paletteDeclarations(text).filter((declaration) =>
+          keys(declaration).some((key) => supplied.has(key)),
         ),
   );
   const collisions = new Set(
-    local.flat().map(({ mode, name }) => `${mode}/${name}`),
+    local
+      .flat()
+      .flatMap(keys)
+      .filter((key) => supplied.has(key)),
   );
   if (collisions.size) {
     const replace =
@@ -188,7 +251,9 @@ export async function themeCss(
       );
     if (replace) {
       for (const [index, part] of parts.entries())
-        part.text = removeDeclarations(part.text, local[index]);
+        part.text = removeDeclarations(part.text, local[index], (key) =>
+          collisions.has(key),
+        );
       collisions.clear();
     } else {
       const names = new Set(local.flat().map(({ name }) => name));
@@ -198,16 +263,14 @@ export async function themeCss(
 
   const updated = new Map<string, string>();
   for (const { key, css, declarations } of styles) {
-    const filtered = removeDeclarations(
-      css,
-      declarations.filter(({ mode, name }) =>
-        collisions.has(`${mode}/${name}`),
-      ),
+    const filtered = removeDeclarations(css, declarations, (key) =>
+      collisions.has(key),
     );
-    const body = filtered ? `\n${filtered}\n` : '\n';
     updated.set(
       key,
-      `/* noir-chart:${key}:start */${body}/* noir-chart:${key}:end */`,
+      filtered
+        ? `/* noir-chart:${key}:start */\n${filtered}\n/* noir-chart:${key}:end */`
+        : '',
     );
   }
   let result = parts
@@ -219,6 +282,7 @@ export async function themeCss(
     })
     .join('');
   for (const block of updated.values()) {
+    if (!block) continue;
     const separator = result.endsWith('\n\n')
       ? ''
       : result.endsWith('\n')

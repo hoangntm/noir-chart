@@ -70,6 +70,35 @@ test('falls back to the workspace directory for a hoisted install and the app fo
   );
 });
 
+test('inherits baseUrl through scoped package configs, exports and tsconfig metadata', async () => {
+  const app = join(root, 'apps/site');
+  await put(app, 'tsconfig.json', {
+    extends: ['@fixture/base', '@fixture/config/react'],
+    compilerOptions: { paths: { '@/*': ['./src/*'] } },
+  });
+  await put(app, 'node_modules/@fixture/base/package.json', {
+    tsconfig: './shared.json',
+  });
+  await put(app, 'node_modules/@fixture/base/shared.json', {
+    compilerOptions: { baseUrl: '../../../frontend' },
+  });
+  await put(app, 'node_modules/@fixture/config/package.json', {
+    exports: { './react': './configs/react.json' },
+  });
+  await put(app, 'node_modules/@fixture/config/configs/react.json', {
+    compilerOptions: { paths: { 'else/*': ['./different/*'] } },
+  });
+  await expect(resolveAlias(app, '@/components')).resolves.toBe(
+    'frontend/src/components',
+  );
+  await put(app, 'node_modules/@fixture/config/configs/react.json', {
+    compilerOptions: { baseUrl: '../../../../site', paths: {} },
+  });
+  await expect(resolveAlias(app, '@/components')).resolves.toBe(
+    'site/src/components',
+  );
+});
+
 describe('project detection', () => {
   test.each([
     ['next-tailwind', 'react', true],
