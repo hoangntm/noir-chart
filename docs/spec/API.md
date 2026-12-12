@@ -774,7 +774,7 @@ Rules (`along` = Right/Left in vertical orientation or Down/Up in horizontal; `a
 
 Pie/radial use `seriesCount: 1`, so both arrow pairs move between arcs: Right/Down = next, Left/Up = previous. Undefined arcs (value ≤ 0) are skipped.
 
-Scatter walks the points of a series in ascending x position before pixel rounding, breaking ties by input index. Home, End, Left, Right, PageUp and PageDown use that order. Up and Down keep the input index when it is defined in the target series. Otherwise they select the nearest defined point by position in the x order, breaking ties toward the earlier position. Live announcements count only navigable points in that order. `FocusState.datumIndex` still identifies the original input row, and the point arrays, hit-test indices and table rows preserve input order.
+Scatter walks the points of a series by ascending data x value for linear, log, and time scales and by domain order for band and point scales. Ties break by input index. Home, End, Left, Right, PageUp and PageDown use that order. Up and Down keep the input index when it is defined in the target series. Otherwise they select the nearest defined point by position in the x order, breaking ties toward the earlier position. Live announcements count only navigable points in that order. `FocusState.datumIndex` still identifies the original input row, and the point arrays, hit-test indices and table rows preserve input order.
 
 ### 2.8 Animation & interpolation
 

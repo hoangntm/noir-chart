@@ -32,12 +32,15 @@ interface PolarNavModel extends NavModel {
   readonly polar: true;
 }
 
-export interface OrderedNavModel extends NavModel {
-  readonly order?: readonly number[];
-  readonly rank?: readonly number[];
+const scatterOrder = /* @__PURE__ */ Symbol();
+type NavigationOrder = { order: readonly number[]; rank: readonly number[] };
+type ScatterNavModel = NavModel & { [scatterOrder]?: NavigationOrder };
+
+export function navigationOrder(model: NavModel): NavigationOrder | undefined {
+  return (model as ScatterNavModel)[scatterOrder];
 }
 
-export function navByX(model: NavModel, x: readonly number[]): OrderedNavModel {
+export function navByX(model: NavModel, x: readonly number[]): ScatterNavModel {
   const order = x.map((_, i) => i);
   const rank: number[] = [];
   const coordinate = (i: number) => (Number.isFinite(x[i]) ? x[i] : Infinity);
@@ -45,7 +48,7 @@ export function navByX(model: NavModel, x: readonly number[]): OrderedNavModel {
   order.forEach((datum, index) => {
     rank[datum] = index;
   });
-  return { ...model, order, rank };
+  return { ...model, [scatterOrder]: { order, rank } };
 }
 
 export function polarNavModel(
@@ -85,7 +88,7 @@ export function navigate(
 ): FocusState | null {
   if (!isNavKey(key)) return state;
   const { seriesCount, datumCount, orientation } = model;
-  const { order, rank } = model as OrderedNavModel;
+  const { order, rank } = navigationOrder(model) ?? {};
   if (key === 'Escape' || !seriesCount || !datumCount) return null;
   const horizontal = orientation === 'horizontal';
   const along = horizontal

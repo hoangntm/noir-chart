@@ -260,6 +260,12 @@ describe('hit index edge-case matrix', () => {
 });
 
 describe('navigate edge-case matrix', () => {
+  test('navigation ignores order and rank metadata on caller-supplied models', () => {
+    const model = { ...nav([[0, 2]]), order: 'asc', rank: [2, 1, 0] };
+    expect(navigate(null, 'Home', model)).toEqual(at(0));
+    expect(navigate(at(0), 'ArrowRight', model)).toEqual(at(2));
+    expect(navigate(null, 'End', model)).toEqual(at(2));
+  });
   test('empty or all-missing points return null for every handled key', () => {
     for (const key of all) {
       expect(isNavKey(key)).toBe(true);

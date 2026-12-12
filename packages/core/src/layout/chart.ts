@@ -266,6 +266,13 @@ function scaledX(scale: AnyScale, value: XValue | null): number {
   return numeric === null ? NaN : scale.map(numeric);
 }
 
+function navigationX(scale: AnyScale, value: XValue | null): number {
+  if (!discrete(scale)) return toNumber(value) ?? NaN;
+  if (value === null) return NaN;
+  const index = scale.indexOf(categoryKey(value));
+  return index < 0 ? NaN : index;
+}
+
 function ticks(
   scale: AnyScale,
   count: number,
@@ -641,7 +648,13 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
       categoryScale: categoryScale.type === 'band' ? categoryScale : undefined,
       orientation,
     }),
-    navModel: mark === 'scatter' ? navByX(navModel, categoryPixels) : navModel,
+    navModel:
+      mark === 'scatter'
+        ? navByX(
+            navModel,
+            xValues.map((value) => navigationX(categoryScale, value)),
+          )
+        : navModel,
     format: {
       x: formatX,
       value: (v, key) =>

@@ -662,6 +662,64 @@ describe('layout and accessibility', () => {
       points.map(({ x, y }) => model.hitIndex.find(x, y)?.datumIndex),
     ).toEqual([0, 1, 2]);
   });
+  test('scatter navigation and announcements use data x when distinct values share a pixel', () => {
+    const model = chart(
+      [
+        { x: 2, a: 2 },
+        { x: 1, a: 1 },
+        { x: 1e20, a: 3 },
+      ],
+      { mark: 'scatter' },
+    );
+    expect(model.visibleSeries[0].points[0].x).toBe(
+      model.visibleSeries[0].points[1].x,
+    );
+    expect(navigate(null, 'Home', model.navModel)).toEqual(focus(1));
+    expect(navigate(focus(1), 'ArrowRight', model.navModel)).toEqual(focus(0));
+    expect(announcePoint({ model, focus: focus(1) })).toBe(
+      'Alpha, 1: 1. 1 of 3.',
+    );
+    expect(announcePoint({ model, focus: focus(0) })).toBe(
+      'Alpha, 2: 2. 2 of 3.',
+    );
+  });
+  test.each(['band', 'point'] as const)(
+    'scatter uses %s domain order',
+    (xScale) => {
+      const model = chart(
+        [
+          { x: 'a', a: 2 },
+          { x: 'b', a: 3 },
+          { x: 'c', a: 1 },
+        ],
+        {
+          mark: 'scatter',
+          xScale,
+          xDomain: ['c', 'a', 'b'],
+        },
+      );
+      expect(navigate(null, 'Home', model.navModel)).toEqual(focus(2));
+      expect(navigate(focus(2), 'ArrowRight', model.navModel)).toEqual(
+        focus(0),
+      );
+      expect(announcePoint({ model, focus: focus(2) })).toBe(
+        'Alpha, c: 1. 1 of 3.',
+      );
+    },
+  );
+  test('scatter live announcements ignore string-keyed navigation metadata', () => {
+    const chartModel = chart(
+      [
+        { x: 2, a: 2 },
+        { x: 1, a: 1 },
+      ],
+      { mark: 'scatter' },
+    );
+    const navModel = { ...chartModel.navModel, order: 'asc', rank: [0, 1] };
+    expect(
+      announcePoint({ model: { ...chartModel, navModel }, focus: focus(1) }),
+    ).toBe('Alpha, 1: 1. 1 of 2.');
+  });
   test('scatter navigation breaks equal x ties by input index', () => {
     const model = chart(
       [
