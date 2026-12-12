@@ -322,7 +322,7 @@ export function createTimeScale(options: TimeScaleOptions): TimeScale;
   - above 1 year: multiples of years by the 1-2-5 rule
   - below 1 s: milliseconds by the 1-2-5 rule
 - Ticks are aligned to calendar boundaries **in `timeZone`**. `'UTC'` uses UTC getters/setters. `'local'` uses host-local getters, which is non-deterministic across hosts; the adapters document this.
-- DST in `'local'` mode: day and longer intervals step by calendar units, not by fixed ms, so a 23 h or 25 h day still yields one tick per day.
+- DST in `'local'` mode: sub-day ticks stay aligned to the wall clock and skip nonexistent boundaries. Day and longer intervals step by calendar units, so a 23 h or 25 h day still yields one tick per day.
 - `nice` floors/ceils the domain to the chosen interval's boundaries.
 - Zero extent → midpoint/`[d0]` as linear.
 
@@ -684,7 +684,7 @@ export interface HitIndexOptions {
   categoryScale?: BandScale;
   orientation?: Orientation;
   /** For mode 'radial': arcs (pie or radial bars) and centre. */
-  arcs?: readonly { startAngle: number; endAngle: number; innerRadius: number; outerRadius: number; index: number; defined: boolean }[];
+  arcs?: readonly { startAngle: number; endAngle: number; innerRadius: number; outerRadius: number; padAngle?: number; padRadius?: number; index: number; defined: boolean }[];
   center?: Point;
 }
 
@@ -718,7 +718,7 @@ Behaviour and complexity per mode:
 | `x` | line, area (and sparkline) | O(n log n): sort unique x columns | **O(log n)** binary search (bisect) on x | Nearest column by \|Δx\| only (y ignored). Ties → lower x (left). `point` = the column's point with the smallest \|Δy\| (ties → lower seriesIndex). |
 | `band` | bar | O(n) group by category | **O(1)**: `categoryScale.invert(pixel)` on the category axis | Every point in the band. `point` = nearest by the value-axis distance. Outside the plot → `maxDistance` rule on the category axis. |
 | `xy` | scatter | n ≤ 256: array; otherwise a **quadtree** (fixed depth ≤ 16, leaf capacity 8), O(n log n) | brute force O(n) for n ≤ 256; quadtree **O(log n)** on average | Euclidean nearest. Ties → lower seriesIndex, then lower datumIndex. |
-| `radial` | pie, radial | O(n) | O(n), n is small | Pointer polar coords relative to `center`. The hit arc contains the angle and its `innerRadius ≤ r ≤ outerRadius + 8px`. Undefined arcs are never hit. |
+| `radial` | pie, radial | O(n) | O(n), n is small | Pointer polar coords relative to `center`. The hit arc contains the angle within its padded bounds at the pointer radius, with `innerRadius ≤ r ≤ outerRadius + 8px`. Undefined arcs are never hit. |
 
 - `maxDistance`: the result is `undefined` if `distance > maxDistance`. Adapters use `Infinity` for x/band (hovering anywhere in the plot shows the column) and **24 px** for xy (Default (can change)).
 - Empty index → `find` returns `undefined`.
@@ -897,6 +897,9 @@ export interface ChartMessages {
   seriesCount: (n: number) => string;   // n => `${n} series`
   axisRange: (axis: string, from: string, to: string) => string; // 'X axis: Month, Jan to Dec.'
   seriesSummary: (s: { label: string; min: string; minAt: string; max: string; maxAt: string; trend: 'increasing' | 'decreasing' | 'flat' | 'mixed' }) => string;
+  pieDescription?: (p: { chartType: string; count: number; hidden: number; total: string; largest?: { name: string; percent: string }; smallest?: { name: string; percent: string } }) => string;
+  radialDescription?: (r: { chartType: string; count: number; hidden: number; max: string; rings: readonly { name: string; value: string; percent: string }[] }) => string;
+  sparklineDescription?: (s: { first: string; last: string; change?: number }) => string;
   point: (p: { series: string; x: string; value: string; position: number; total: number; extra?: string }) => string;
   keyboardHint: string;                 // 'Use arrow keys to explore data points.'
   showTable: string;                    // 'Show data table'
@@ -962,7 +965,7 @@ export interface ChartModelInput<T> {
   yTickCount?: number;        // default 5
   xFormat?: NumberFormat | DateFormat;
   yFormat?: NumberFormat;     // default 'auto' precision; expand → percent
-  valueFormat?: NumberFormat; // tooltip/table/announcement values; default = yFormat
+  valueFormat?: NumberFormat; // tooltip/table/announcement values; defaults to yFormat, or plain numbers for expand stacks
   bandPadding?: { inner?: number; outer?: number }; // default 0.2 / 0.1
   locale?: string;            // default 'en-US'
   timeZone?: TimeZoneMode | string; // default 'UTC'
@@ -1160,6 +1163,7 @@ Y axis: {yLabel?}, {domainMin} to {domainMax}.
 - Pie/donut: `{title}. Donut chart, {n} slices, total {total}. Largest: {name} {percent}. Smallest: {name} {percent}.`
 - Radial: `{title}. Radial chart, {n} rings. {name}: {value} of {max} ({percent})…` (each ring ≤ maxSeries).
 - Sparkline: `{title}. Trend from {first} to {last}, {up|down} {percentChange}.` If the first value is 0, the percent clause is omitted.
+- `pieDescription`, `radialDescription`, and `sparklineDescription` can replace the entire description after the optional title. They receive formatted labels and values. Sparkline `change` is a signed fraction and is omitted when the first value is zero or missing. Status overrides still apply.
 - Status overrides:
   - `empty`/`no-defined` → `{title}. {ChartType}, no data.`
   - `all-hidden` → `{title}. {ChartType}. All series are hidden.`
@@ -1171,7 +1175,7 @@ Y axis: {yLabel?}, {domainMin} to {domainMax}.
 - Stacked: `extra` = `Total {sum}.`
 - Pie: `{name}: {value}, {percent}. {i} of {n}.`
 - Radial overflow appends `messages.exceedsMax`.
-- `position`/`total` count **defined** points of that series.
+- `position`/`total` count **navigable** points of that series. A direct announcement for a nonpositive log value keeps the raw value and passes `position: 0` to the message callback. The default message omits the ordinal in that case.
 
 **`dataTableModel`**:
 
