@@ -12,7 +12,6 @@ import {
   detectFramework,
   detectManager,
   readConfig,
-  readCss,
   readPackage,
   requireSupportedFramework,
   resolveAdapterDirectory,
@@ -27,7 +26,6 @@ import {
   isFramework,
   lf,
   missing,
-  projectPath,
   readOptional,
 } from './shared.js';
 import type { Config, Context, Framework, Manager } from './shared.js';
@@ -104,12 +102,13 @@ async function cssEdits(
 ): Promise<void> {
   const needsCss = init || items.some((item) => item.cssVars || item.css);
   // A CSS-free revision can still remove a block from the configured stylesheet.
-  const cssPath = projectPath(ctx.cwd, config.style.css, 3);
   const path = await safePath(ctx.cwd, config.style.css, 3);
-  const original = needsCss
-    ? await readCss(ctx.cwd, config.style.css)
-    : await readOptional(cssPath);
-  if (original === undefined) return;
+  const original = await readOptional(path);
+  if (original === undefined) {
+    if (needsCss)
+      throw new CliError(3, `CSS file not found: ${config.style.css}.`);
+    return;
+  }
   let content = original;
   if (init && config.style.tailwind) {
     content = lf(content);
@@ -142,13 +141,14 @@ async function cssEdits(
     const adapter = relative(ctx.cwd, join(directory, 'styles.css'))
       .split(sep)
       .join('/');
-    const angular = await angularWithAdapter(ctx.cwd, adapter);
+    const angularPath = await safePath(ctx.cwd, 'angular.json', 3);
+    const angular = await angularWithAdapter(angularPath, adapter);
     if (angular !== undefined) {
-      await plan.edit(await safePath(ctx.cwd, 'angular.json', 3), angular);
+      await plan.edit(angularPath, angular.updated, angular.source);
     }
   }
   const updated = await themeCss(content, items, config.style.tailwind, ctx);
-  if (updated !== original) await plan.edit(path, updated);
+  if (updated !== original) await plan.edit(path, updated, original);
 }
 
 async function initOrAdd(
@@ -209,8 +209,10 @@ async function initOrAdd(
     : [];
   const commands = installPlan(items, pkg, manager, ctx.warn, packages);
   const plan = new WritePlan(ctx, values.overwrite === true);
-  if (writeConfig)
-    await plan.edit(await safePath(ctx.cwd, configName, 3), formatJson(config));
+  if (writeConfig) {
+    const path = await safePath(ctx.cwd, configName, 3);
+    await plan.edit(path, formatJson(config), await readOptional(path));
+  }
   await plan.items(
     config,
     resolved,

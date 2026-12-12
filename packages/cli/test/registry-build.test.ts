@@ -24,6 +24,36 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+test('accepts React union branches that together match the shared input contract', async () => {
+  const react = 'react/fixture-panel/fixture-panel.tsx';
+  const angular = 'angular/fixture-panel/fixture-panel.ts';
+  await put(
+    root,
+    'shared/fixture-panel.inputs.ts',
+    'export interface Inputs { kind: "line" | "bar" }',
+  );
+  await put(
+    root,
+    react,
+    `'use client';\nexport function FixturePanel({ kind }: {kind: 'line'} | {kind: 'bar'}) { return <span>{kind}</span>; }\n`,
+  );
+  const source = await readFile(join(root, angular), 'utf8');
+  await put(
+    root,
+    angular,
+    source
+      .replace(
+        "input.required<string>({ alias: 'caption' })",
+        "input.required<'line' | 'bar'>({ alias: 'kind' })",
+      )
+      .replace(' [attr.data-emphasis]="emphasized()"', '')
+      .replace(/.*readonly emphasized.*\n/, ''),
+  );
+  await expect(
+    buildRegistry({ fixtures: true, sourceDirectory: root, output }),
+  ).resolves.toBeUndefined();
+}, 30_000);
+
 test('publishes the C3 cssVars and css payload verbatim, including the tooltip mapping', async () => {
   const c3 = JSON.parse(await readFile(c3Path, 'utf8'));
   for (const framework of frameworks) {

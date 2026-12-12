@@ -328,7 +328,9 @@ export async function themeCss(
           .filter(([, placement]) => placement.part === part)
           .sort((a, b) => b[1].offset - a[1].offset);
         for (const [id, { offset }] of here) {
-          output = `${output.slice(0, offset)}${updated.get(id)}\n\n${output.slice(offset)}`;
+          const before = output.slice(0, offset);
+          const newline = before && !before.endsWith('\n') ? '\n' : '';
+          output = `${before}${newline}${updated.get(id)}\n\n${output.slice(offset)}`;
           updated.set(id, '');
         }
         return output;

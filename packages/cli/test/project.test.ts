@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import ts from 'typescript';
 import {
   detectConfig,
   detectFramework,
@@ -96,6 +97,35 @@ test('inherits baseUrl through scoped package configs, exports and tsconfig meta
   });
   await expect(resolveAlias(app, '@/components')).resolves.toBe(
     'site/src/components',
+  );
+});
+
+test('expands inherited configDir using the application tsconfig directory', async () => {
+  const app = join(root, 'apps/site');
+  const appConfig = await put(app, 'tsconfig.json', {
+    extends: '@fixture/base',
+  });
+  await put(root, 'node_modules/@fixture/base/package.json', {
+    tsconfig: './base.json',
+  });
+  await put(root, 'node_modules/@fixture/base/base.json', {
+    compilerOptions: {
+      baseUrl: '${configDir}',
+      paths: { '@/*': ['./src/*'], '#/*': ['${configDir}/frontend/*'] },
+    },
+  });
+  const parsed = ts.getParsedCommandLineOfConfigFile(
+    appConfig,
+    {},
+    { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} },
+  );
+  expect(parsed?.options.baseUrl).toBe(app);
+  expect(parsed?.options.paths?.['#/*']).toEqual([`${app}/frontend/*`]);
+  await expect(resolveAlias(app, '@/components')).resolves.toBe(
+    'src/components',
+  );
+  await expect(resolveAlias(app, '#/components')).resolves.toBe(
+    'frontend/components',
   );
 });
 

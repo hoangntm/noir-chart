@@ -111,17 +111,20 @@ function containsAny(checker, type, seen = new Set()) {
   );
 }
 
-function sameType(checker, a, b, optional) {
-  if (containsAny(checker, a) || containsAny(checker, b)) return false;
-  const members = (type) =>
-    (type.isUnion() ? type.types : [type]).filter(
-      (member) => !optional || !(member.flags & ts.TypeFlags.Undefined),
-    );
+function sameAcceptedTypes(checker, expected, actual, optional) {
+  const members = (types) =>
+    types
+      .flatMap((type) => (type.isUnion() ? type.types : [type]))
+      .filter(
+        (member) => !optional || !(member.flags & ts.TypeFlags.Undefined),
+      );
+  const wanted = members([expected]);
+  const found = members(actual);
   const assignable = (left, right) =>
-    members(left).every((type) =>
-      members(right).some((target) => checker.isTypeAssignableTo(type, target)),
+    left.every((type) =>
+      right.some((target) => checker.isTypeAssignableTo(type, target)),
     );
-  return assignable(a, b) && assignable(b, a);
+  return assignable(wanted, found) && assignable(found, wanted);
 }
 
 function checkContract({ framework, name, program, angular, entry, contract }) {
@@ -148,12 +151,14 @@ function checkContract({ framework, name, program, angular, entry, contract }) {
       .join(''),
   );
   const contractType = exported(contract, 'Inputs');
+  const contractInputs = checker.getDeclaredTypeOfSymbol(contractType);
   const expected = properties(
     checker,
-    checker.getDeclaredTypeOfSymbol(contractType),
+    contractInputs,
     contractType.declarations[0],
   );
   let branches;
+  let reactProps;
   if (framework === 'angular') {
     branches = [angularInputs(checker, angular.compiler, component)];
   } else {
@@ -164,32 +169,60 @@ function checkContract({ framework, name, program, angular, entry, contract }) {
     if (!signature)
       throw new Error('The React export must be a component function.');
     const props = signature.getParameters()[0];
-    const type = props && checker.getTypeOfSymbolAtLocation(props, declaration);
-    if (type && type.flags & ts.TypeFlags.Any)
+    reactProps = props && checker.getTypeOfSymbolAtLocation(props, declaration);
+    if (reactProps && reactProps.flags & ts.TypeFlags.Any)
       throw new Error('React props must have a public input type.');
-    branches = (type?.isUnion() ? type.types : [type]).map((branch) =>
-      properties(checker, branch, declaration),
+    branches = (reactProps?.isUnion() ? reactProps.types : [reactProps]).map(
+      (branch) => properties(checker, branch, declaration),
     );
   }
-  for (const actual of branches) checkInputs(checker, expected, actual);
+  checkInputs(checker, expected, branches);
+  if (
+    reactProps?.isUnion() &&
+    (!checker.isTypeAssignableTo(contractInputs, reactProps) ||
+      !checker.isTypeAssignableTo(reactProps, contractInputs))
+  ) {
+    throw new Error(
+      'React props accept different input combinations than the shared contract.',
+    );
+  }
 }
 
-function checkInputs(checker, expected, actual) {
-  for (const key of new Set([...expected.keys(), ...actual.keys()])) {
-    const wanted = expected.get(key);
-    const found = actual.get(key);
+function checkInputs(checker, expected, branches) {
+  const describe = (input) =>
+    input
+      ? `${input.required ? 'required' : 'optional'} ${checker.typeToString(input.type)}`
+      : 'absent';
+  for (const branch of branches) {
+    for (const key of new Set([...expected.keys(), ...branch.keys()])) {
+      const wanted = expected.get(key);
+      const found = branch.get(key);
+      if (
+        !wanted ||
+        !found ||
+        wanted.required !== found.required ||
+        containsAny(checker, wanted.type) ||
+        containsAny(checker, found.type)
+      ) {
+        throw new Error(
+          `Public input ${key} expected ${describe(wanted)}, got ${describe(found)}.`,
+        );
+      }
+    }
+  }
+  for (const [key, wanted] of expected) {
+    const inputs = branches.map((branch) => branch.get(key));
     if (
-      !wanted ||
-      !found ||
-      wanted.required !== found.required ||
-      !sameType(checker, wanted.type, found.type, !wanted.required)
+      !sameAcceptedTypes(
+        checker,
+        wanted.type,
+        inputs.map(({ type }) => type),
+        !wanted.required,
+      )
     ) {
-      const describe = (input) =>
-        input
-          ? `${input.required ? 'required' : 'optional'} ${checker.typeToString(input.type)}`
-          : 'absent';
+      const found = [...new Set(inputs.map(describe))].join(' or ');
       throw new Error(
-        `Public input ${key} expected ${describe(wanted)}, got ${describe(found)}.`,
+        `Public input ${key} expected ${describe(wanted)}, got ${found}.`,
       );
     }
   }

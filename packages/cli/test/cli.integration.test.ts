@@ -195,6 +195,104 @@ async function addProject() {
   });
 }
 
+test.each(['css', 'angular.json'])(
+  'preserves edits to %s made while the palette prompt is open',
+  async (target) => {
+    const css = await project(root, 'angular');
+    const cssSource = ':root { --chart-1: green; }\n';
+    await put(root, css, cssSource);
+    const edited = target === 'css' ? css : target;
+    const original = await readFile(join(root, edited), 'utf8');
+    const addition =
+      target === 'css'
+        ? '/* live stylesheet edit */\n'
+        : '// live workspace edit\n';
+    const tty = await put(
+      root,
+      'tty.mjs',
+      'process.stdin.isTTY = process.stdout.isTTY = true;',
+    );
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        pathToFileURL(tty).href,
+        bin,
+        'init',
+        '--no-install',
+        '--cwd',
+        root,
+      ],
+      {
+        env: {
+          ...process.env,
+          NOIR_CHART_REGISTRY_URL: base,
+          NO_COLOR: '1',
+          DEBUG: '',
+        },
+        timeout: 7_000,
+      },
+    );
+    const exit = once(child, 'close');
+    // Keep streams drained and only answer once the CLI's own prompt is visible.
+    child.stdout.resume();
+    let stderr = '';
+    let answeredConfig = false;
+    let answeredPalette = false;
+    try {
+      for await (const chunk of child.stderr.setEncoding('utf8')) {
+        stderr += chunk;
+        if (!answeredConfig && stderr.includes('Use angular,')) {
+          answeredConfig = true;
+          child.stdin.write('y\n');
+        }
+        if (
+          !answeredPalette &&
+          stderr.includes('Replace existing global chart colors')
+        ) {
+          answeredPalette = true;
+          await put(root, edited, original + addition);
+          child.stdin.write('y\n');
+        }
+      }
+      expect(await exit).toEqual([4, null]);
+      expect(stderr).toContain(
+        `File target changed during install: ${edited}.`,
+      );
+      expect(await readFile(join(root, edited), 'utf8')).toBe(
+        original + addition,
+      );
+      await expect(stat(join(root, 'noir-chart.json'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    } finally {
+      if (child.exitCode === null) child.kill();
+    }
+  },
+  10_000,
+);
+
+test.each(['/* keep this comment */ ', '  '])(
+  'initializes twice when a conditional begins after %j',
+  async (prefix) => {
+    const css = await project(root, 'next');
+    const file = await put(
+      root,
+      css,
+      `${prefix}@media (prefers-contrast: more) { :root { --chart-1: lime; } }\n`,
+    );
+    const init = () => cli(['init', '--yes', '--no-install']);
+    expect((await init()).code).toBe(0);
+    const installed = await readFile(file, 'utf8');
+    expect(installed).toMatch(
+      /^\/\* noir-chart:item:fixture-theme:start \*\/$/m,
+    );
+    expect(installed).toMatch(/^\/\* noir-chart:item:fixture-theme:end \*\/$/m);
+    expect((await init()).code).toBe(0);
+    expect(await readFile(file, 'utf8')).toBe(installed);
+  },
+);
+
 test('removes a resolved item’s managed CSS block when its revision drops styles', async () => {
   await addProject();
   const item = (name: string, css?: object) => ({

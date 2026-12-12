@@ -1,4 +1,5 @@
 import {
+  copyFile,
   lstat,
   link,
   mkdir,
@@ -8,6 +9,7 @@ import {
   rm,
   stat,
 } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import {
   CliError,
@@ -125,7 +127,17 @@ async function atomicWrite(
     if (create) {
       try {
         // A hard link publishes the complete file without replacing a concurrent creation.
-        await link(temp, path);
+        await link(temp, path).catch(async (error: NodeJS.ErrnoException) => {
+          if (
+            !['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EXDEV'].includes(
+              error.code ?? '',
+            )
+          )
+            throw error;
+          // Filesystems such as exFAT still support an exclusive create during a copy.
+          signal.throwIfAborted();
+          await copyFile(temp, path, constants.COPYFILE_EXCL);
+        });
       } catch (cause) {
         if ((cause as NodeJS.ErrnoException).code !== 'EEXIST') throw cause;
         throw new CliError(4, `A file appeared during install: ${path}.`, {
@@ -172,7 +184,11 @@ export class WritePlan {
     }
   }
 
-  async edit(path: string, content: string): Promise<void> {
+  async edit(
+    path: string,
+    content: string,
+    current: string | undefined,
+  ): Promise<void> {
     const key = await this.#paths.key(path);
     const registryWrite = this.#writes.get(key);
     if (registryWrite && lf(registryWrite.content) !== lf(content)) {
@@ -181,7 +197,6 @@ export class WritePlan {
         `Registry source and project edit target the same file: ${relative(this.ctx.cwd, path)}.`,
       );
     }
-    const current = await this.#current(path, 3);
     const action = fileDecision(current, content, true);
     if (action !== 'conflict')
       this.#writes.set(key, { path, content, action, current });

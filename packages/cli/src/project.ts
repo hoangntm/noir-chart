@@ -322,8 +322,8 @@ function angularBuild(config: JsonObject) {
   return [...applications, ...names].map(options).find(Boolean);
 }
 
-async function readAngular(root: string) {
-  const source = await readOptional(join(root, 'angular.json'));
+async function readAngular(path: string) {
+  const source = await readOptional(path);
   if (source === undefined) return;
   try {
     return { source, config: jsonc(source) };
@@ -333,22 +333,21 @@ async function readAngular(root: string) {
 }
 
 export async function angularWithAdapter(
-  root: string,
+  path: string,
   adapter: string,
-): Promise<string | undefined> {
-  const angular = await readAngular(root);
+): Promise<{ source: string; updated: string } | undefined> {
+  const angular = await readAngular(path);
   const build = angular && angularBuild(angular.config);
   if (!build)
     throw new CliError(3, 'Angular build options not found in angular.json.');
   const styles = build.options.styles;
   if (Array.isArray(styles) && styles.includes(adapter)) return;
   try {
-    return prependJsoncArrayString(
-      angular.source,
-      build.path,
-      'styles',
-      adapter,
-    );
+    const { source } = angular;
+    return {
+      source,
+      updated: prependJsoncArrayString(source, build.path, 'styles', adapter),
+    };
   } catch (cause) {
     throw new CliError(3, 'Cannot edit styles in angular.json.', { cause });
   }
@@ -463,6 +462,7 @@ async function resolveExtendedConfig(
 
 async function aliases(
   path: string,
+  configDir: string,
   visited = new Set<string>(),
 ): Promise<Aliases | undefined> {
   if (visited.has(path)) return;
@@ -490,13 +490,13 @@ async function aliases(
       );
     inherited = {
       ...inherited,
-      ...(await aliases(absolute, new Set(visited))),
+      ...(await aliases(absolute, configDir, new Set(visited))),
     };
   }
   const options = dict(config.compilerOptions);
   const baseUrl =
     typeof options.baseUrl === 'string'
-      ? resolve(dir, options.baseUrl)
+      ? resolveConfigPath(options.baseUrl, dir, configDir)
       : inherited.baseUrl;
   const paths = object(options.paths)
     ? { directory: dir, entries: options.paths }
@@ -507,14 +507,23 @@ async function aliases(
   };
 }
 
+function resolveConfigPath(
+  path: string,
+  base: string,
+  configDir: string,
+): string {
+  const expanded = path.replace(/^\$\{configDir\}/, './');
+  return expanded === path ? resolve(base, path) : resolve(configDir, expanded);
+}
+
 export async function resolveAlias(
   root: string,
   alias: unknown,
 ): Promise<string | undefined> {
   if (typeof alias !== 'string') return;
   const config =
-    (await aliases(join(root, 'tsconfig.json'))) ??
-    (await aliases(join(root, 'jsconfig.json')));
+    (await aliases(join(root, 'tsconfig.json'), root)) ??
+    (await aliases(join(root, 'jsconfig.json'), root));
   if (!config?.paths) return;
   const matches = [];
   for (const [pattern, values] of Object.entries(config.paths.entries)) {
@@ -541,7 +550,11 @@ export async function resolveAlias(
   }
   const best = matches.sort((a, b) => b.rank - a.rank)[0];
   if (!best) return;
-  const target = resolve(config.baseUrl ?? config.paths.directory, best.value);
+  const target = resolveConfigPath(
+    best.value,
+    config.baseUrl ?? config.paths.directory,
+    root,
+  );
   if (!within(root, target))
     throw new CliError(
       3,
@@ -591,7 +604,9 @@ export async function detectConfig(
 ): Promise<Config> {
   const shadcn = (await projectJson(ctx.cwd, 'components.json')) ?? {};
   const angular =
-    framework === 'angular' ? ((await readAngular(ctx.cwd))?.config ?? {}) : {};
+    framework === 'angular'
+      ? ((await readAngular(join(ctx.cwd, 'angular.json')))?.config ?? {})
+      : {};
   const css = await detectCss(ctx, shadcn, angular);
   const source = await readCss(ctx.cwd, css);
   const version =
