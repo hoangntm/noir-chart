@@ -2,7 +2,7 @@ import { formatTick, resolveMessages } from './format.js';
 import type { ChartMessages } from './format.js';
 import type { ChartModel, ResolvedSeries } from './layout/chart.js';
 import type { PolarModel } from './layout/polar.js';
-import type { FocusState } from './nav.js';
+import type { FocusState, OrderedNavModel } from './nav.js';
 
 type ChartKind = keyof ChartMessages['chartType'];
 type Model = ChartModel<unknown> | PolarModel;
@@ -279,11 +279,14 @@ export function announcePoint({
   if (!series || !meaningful(series, datumIndex, model)) return '';
   let position = 0;
   let total = 0;
-  const navigable = model.navModel.isDefined(seriesIndex, datumIndex);
+  const nav = model.navModel as OrderedNavModel;
+  const rank = nav.isDefined(seriesIndex, datumIndex)
+    ? (nav.rank?.[datumIndex] ?? datumIndex)
+    : -1;
   for (let i = 0; i < series.points.length; i++) {
-    if (!model.navModel.isDefined(seriesIndex, i)) continue;
+    if (!nav.isDefined(seriesIndex, nav.order?.[i] ?? i)) continue;
     total++;
-    if (navigable && i <= datumIndex) position++;
+    if (i <= rank) position++;
   }
   return m.point({
     series: series.label,

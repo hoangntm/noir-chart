@@ -403,6 +403,7 @@ describe('Cartesian edge-case matrix', () => {
     const points = model.series[0].points;
     expect(points[0].x).toBeGreaterThan(points[1].x);
     expect(model.hitIndex.find(points[1].x, points[1].y)?.datumIndex).toBe(1);
+    expect(navigate(null, 'Home', model.navModel)).toEqual(focus(0));
   });
 });
 
@@ -623,6 +624,84 @@ describe('layout and accessibility', () => {
       { width: 22, axes: {} },
     );
     expect(tiny.xTicks.map((t) => t.label)).toEqual(['a']);
+  });
+  test('scatter navigation and announcements follow x while marks, hits and table keep input indices', () => {
+    const model = chart(
+      [
+        { x: 30, a: 3 },
+        { x: 10, a: 1 },
+        { x: 20, a: 2 },
+      ],
+      { mark: 'scatter' },
+    );
+    const home = navigate(null, 'Home', model.navModel);
+    const right = navigate(home, 'ArrowRight', model.navModel);
+    const last = navigate(right, 'ArrowRight', model.navModel);
+    expect([home, right, last]).toEqual([focus(1), focus(2), focus(0)]);
+    expect(
+      [home, right, last].map((state) =>
+        announcePoint({ model, focus: state! }),
+      ),
+    ).toEqual([
+      'Alpha, 10: 1. 1 of 3.',
+      'Alpha, 20: 2. 2 of 3.',
+      'Alpha, 30: 3. 3 of 3.',
+    ]);
+    expect(navigate(last, 'ArrowLeft', model.navModel)).toEqual(right);
+    expect(navigate(home, 'End', model.navModel)).toEqual(last);
+    expect(navigate(home, 'PageDown', model.navModel)).toEqual(right);
+    expect(navigate(last, 'PageUp', model.navModel)).toEqual(right);
+    expect(dataTableModel({ model }).rows.map(({ header }) => header)).toEqual([
+      '30',
+      '10',
+      '20',
+    ]);
+    const points = model.visibleSeries[0].points;
+    expect(points.map(({ datumIndex }) => datumIndex)).toEqual([0, 1, 2]);
+    expect(
+      points.map(({ x, y }) => model.hitIndex.find(x, y)?.datumIndex),
+    ).toEqual([0, 1, 2]);
+  });
+  test('scatter navigation breaks equal x ties by input index', () => {
+    const model = chart(
+      [
+        { x: 30, a: 1 },
+        { x: 10, a: 2 },
+        { x: 10, a: 3 },
+        { x: 20, a: null },
+        { x: null, a: 5 },
+      ],
+      { mark: 'scatter' },
+    );
+    expect(navigate(null, 'Home', model.navModel)).toEqual(focus(1));
+    expect(navigate(focus(1), 'ArrowRight', model.navModel)).toEqual(focus(2));
+    expect(navigate(focus(2), 'ArrowRight', model.navModel)).toEqual(focus(0));
+    expect(announcePoint({ model, focus: focus(2) })).toBe(
+      'Alpha, 10: 3. 2 of 3.',
+    );
+  });
+  test('scatter switches series at the same row or the nearest x-order position', () => {
+    const model = chart(
+      [
+        { x: 30, a: 3, b: 30 },
+        { x: 20, a: 2 },
+        { x: 10, a: 1, b: 10 },
+      ],
+      {
+        mark: 'scatter',
+        series: [{ key: 'a' }, { key: 'c' }, { key: 'b' }],
+      },
+    );
+    expect(navigate(focus(0), 'ArrowDown', model.navModel)).toEqual(
+      focus(0, 2),
+    );
+    expect(navigate(focus(1), 'ArrowDown', model.navModel)).toEqual(
+      focus(2, 2),
+    );
+    expect(navigate(focus(2, 2), 'ArrowUp', model.navModel)).toEqual(focus(2));
+    expect(announcePoint({ model, focus: focus(0, 2) })).toBe(
+      'b, 30: 30. 2 of 2.',
+    );
   });
   test('trends use least squares and delta agreement', () => {
     const trend = (values: readonly (number | null)[]) =>

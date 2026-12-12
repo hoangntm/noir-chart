@@ -774,6 +774,8 @@ Rules (`along` = Right/Left in vertical orientation or Down/Up in horizontal; `a
 
 Pie/radial use `seriesCount: 1`, so both arrow pairs move between arcs: Right/Down = next, Left/Up = previous. Undefined arcs (value ≤ 0) are skipped.
 
+Scatter walks the points of a series in ascending x position before pixel rounding, breaking ties by input index. Home, End, Left, Right, PageUp and PageDown use that order. Up and Down keep the input index when it is defined in the target series. Otherwise they select the nearest defined point by position in the x order, breaking ties toward the earlier position. Live announcements count only navigable points in that order. `FocusState.datumIndex` still identifies the original input row, and the point arrays, hit-test indices and table rows preserve input order.
+
 ### 2.8 Animation & interpolation
 
 Core provides math only. Adapters own `requestAnimationFrame` and timing (§4.5).
@@ -1361,6 +1363,8 @@ The SVG (`tabindex="0"`) receives the `keydown` events. The adapter calls `isNav
 | Escape | Clear the active point; focus stays on the chart |
 
 On focus, nothing is selected. The first navigation key selects the first point (or the last, for ←/End/PageUp) per §2.7.2. The keyboard-active point shows the tooltip and the active marker exactly like hover.
+
+For scatter, keyboard traversal and live-region ordinals follow ascending x as specified in §2.7.2. Data table rows stay in input order.
 
 #### 4.3.3 Live announcements
 

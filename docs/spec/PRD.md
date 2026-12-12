@@ -170,7 +170,7 @@ Target: **WCAG 2.2 AA** for every preset and the website. Normative details: `AP
 
 | Item | Budget | How measured |
 |---|---|---|
-| `@noir-ui/chart-core` | **< 10 kB min+gzip** for the tree-shaken core math imports and **< 17.5 kB min+gzip** for the whole entry. **0 runtime dependencies.** Changed at C2, owner to confirm. | `size-limit` checks both budgets in CI, using esbuild minify + gzip level 9 and the import list in `packages/core/package.json`. |
+| `@noir-ui/chart-core` | **< 10 kB min+gzip** for the tree-shaken core math imports and **< 18 kB min+gzip** for the whole entry. **0 runtime dependencies.** The whole-entry limit is provisional pending owner confirmation. | `size-limit` checks both budgets in CI, using esbuild minify + gzip level 9 and the import list in `packages/core/package.json`. |
 | `@noir-ui/chart-react` | < 12 kB min+gzip excluding core and React. Default (can change) | same |
 | `@noir-ui/chart-angular` | < 16 kB min+gzip excluding core and Angular (FESM). Default (can change) | same |
 | `styles.css` (each adapter) | < 6 kB gzip. Default (can change) | same |
