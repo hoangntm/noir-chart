@@ -18,6 +18,7 @@ import { symbolForIndex } from '../geometry/symbol.js';
 import type { SymbolType } from '../geometry/symbol.js';
 import { createHitIndex } from '../hit.js';
 import type { HitIndex, HitPoint } from '../hit.js';
+import { navByX } from '../nav.js';
 import type { NavModel } from '../nav.js';
 import { clamp, isFiniteNumber, roundTo, toNumber } from '../number.js';
 import { downsampleLTTB } from '../path/downsample.js';
@@ -263,6 +264,13 @@ function scaledX(scale: AnyScale, value: XValue | null): number {
   if (discrete(scale)) return scale.center(categoryKey(value));
   const numeric = toNumber(value);
   return numeric === null ? NaN : scale.map(numeric);
+}
+
+function navigationX(scale: AnyScale, value: XValue | null): number {
+  if (!discrete(scale)) return toNumber(value) ?? NaN;
+  if (value === null) return NaN;
+  const index = scale.indexOf(categoryKey(value));
+  return index < 0 ? NaN : index;
 }
 
 function ticks(
@@ -606,6 +614,12 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
   });
   const visibleSeries = resolved.filter((s) => !s.hidden);
   const formats = new Map(resolved.map((s) => [s.key, s.format]));
+  const navModel: NavModel = {
+    seriesCount: visible.length,
+    datumCount: data.length,
+    orientation,
+    isDefined: (s, i) => visibleSeries[s]?.points[i]?.defined ?? false,
+  };
   const model: ChartModel<T> = {
     width,
     height,
@@ -634,12 +648,13 @@ export function createChartModel<T>(input: ChartModelInput<T>): ChartModel<T> {
       categoryScale: categoryScale.type === 'band' ? categoryScale : undefined,
       orientation,
     }),
-    navModel: {
-      seriesCount: visible.length,
-      datumCount: data.length,
-      orientation,
-      isDefined: (s, i) => visibleSeries[s]?.points[i]?.defined ?? false,
-    },
+    navModel:
+      mark === 'scatter'
+        ? navByX(
+            navModel,
+            xValues.map((value) => navigationX(categoryScale, value)),
+          )
+        : navModel,
     format: {
       x: formatX,
       value: (v, key) =>

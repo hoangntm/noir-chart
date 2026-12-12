@@ -32,6 +32,25 @@ interface PolarNavModel extends NavModel {
   readonly polar: true;
 }
 
+const scatterOrder = /* @__PURE__ */ Symbol();
+type NavigationOrder = { order: readonly number[]; rank: readonly number[] };
+type ScatterNavModel = NavModel & { [scatterOrder]?: NavigationOrder };
+
+export function navigationOrder(model: NavModel): NavigationOrder | undefined {
+  return (model as ScatterNavModel)[scatterOrder];
+}
+
+export function navByX(model: NavModel, x: readonly number[]): ScatterNavModel {
+  const order = x.map((_, i) => i);
+  const rank: number[] = [];
+  const coordinate = (i: number) => (Number.isFinite(x[i]) ? x[i] : Infinity);
+  order.sort((a, b) => coordinate(a) - coordinate(b) || a - b);
+  order.forEach((datum, index) => {
+    rank[datum] = index;
+  });
+  return { ...model, [scatterOrder]: { order, rank } };
+}
+
 export function polarNavModel(
   datumCount: number,
   isDefined: NavModel['isDefined'],
@@ -69,6 +88,7 @@ export function navigate(
 ): FocusState | null {
   if (!isNavKey(key)) return state;
   const { seriesCount, datumCount, orientation } = model;
+  const { order, rank } = navigationOrder(model) ?? {};
   if (key === 'Escape' || !seriesCount || !datumCount) return null;
   const horizontal = orientation === 'horizontal';
   const along = horizontal
@@ -86,7 +106,7 @@ export function navigate(
 
   function search(series: number, start: number, step: number): number {
     for (let i = start; i >= 0 && i < datumCount; i += step)
-      if (model.isDefined(series, i)) return i;
+      if (model.isDefined(series, order?.[i] ?? i)) return i;
     return -1;
   }
   function nearest(series: number, index: number): number {
@@ -96,16 +116,18 @@ export function navigate(
       ? left
       : right;
   }
+  function focus(seriesIndex: number, index: number): FocusState {
+    return { seriesIndex, datumIndex: order?.[index] ?? index };
+  }
 
   let seriesIndex = state ? clamp(state.seriesIndex, 0, seriesCount - 1) : 0;
-  let datumIndex = state
-    ? nearest(seriesIndex, clamp(state.datumIndex, 0, datumCount - 1))
-    : -1;
-  if (datumIndex < 0) {
+  const datum = state ? clamp(state.datumIndex, 0, datumCount - 1) : -1;
+  let index = state ? nearest(seriesIndex, rank?.[datum] ?? datum) : -1;
+  if (index < 0) {
     const step = arrow && !along && !polar ? 1 : direction;
     for (seriesIndex = 0; seriesIndex < seriesCount; seriesIndex++) {
-      datumIndex = search(seriesIndex, step > 0 ? 0 : datumCount - 1, step);
-      if (datumIndex >= 0) return { seriesIndex, datumIndex };
+      index = search(seriesIndex, step > 0 ? 0 : datumCount - 1, step);
+      if (index >= 0) return focus(seriesIndex, index);
     }
     return null;
   }
@@ -115,8 +137,8 @@ export function navigate(
       s >= 0 && s < seriesCount;
       s += direction
     ) {
-      const candidate = nearest(s, datumIndex);
-      if (candidate >= 0) return { seriesIndex: s, datumIndex: candidate };
+      const candidate = nearest(s, index);
+      if (candidate >= 0) return focus(s, candidate);
     }
   } else {
     const page = key === 'PageDown' || key === 'PageUp';
@@ -127,16 +149,15 @@ export function navigate(
           ? datumCount - 1
           : page
             ? clamp(
-                datumIndex +
-                  direction * Math.max(1, Math.round(datumCount / 10)),
+                index + direction * Math.max(1, Math.round(datumCount / 10)),
                 0,
                 datumCount - 1,
               )
-            : datumIndex + direction;
+            : index + direction;
     let candidate = search(seriesIndex, start, direction);
     if (candidate < 0 && page)
       candidate = search(seriesIndex, start, -direction);
-    if (candidate >= 0) datumIndex = candidate;
+    if (candidate >= 0) index = candidate;
   }
-  return { seriesIndex, datumIndex };
+  return focus(seriesIndex, index);
 }
