@@ -538,6 +538,52 @@ describe('barRects edge-case matrix', () => {
       ).toEqual(spans);
     },
   );
+  test.each([
+    ['stacked', 'horizontal'],
+    ['stacked', 'vertical'],
+    ['expand', 'horizontal'],
+    ['expand', 'vertical'],
+  ] as const)(
+    '%s %s bars clamp the zero stack edge when the linear domain excludes zero',
+    (mode, orientation) => {
+      const horizontal = orientation === 'horizontal';
+      const expand = mode === 'expand';
+      const total = expand ? 1 : 20;
+      const tail = expand ? 50 : 30;
+      for (const sign of [1, -1]) {
+        const domain: [number, number] =
+          sign > 0 ? [total / 2, total] : [-total, -total / 2];
+        const forward = sign > 0 === horizontal;
+        const valueScale = createLinearScale({
+          domain,
+          range: horizontal ? [0, 100] : [100, 0],
+        });
+        const row = {
+          cat: 'a',
+          a: sign * (expand ? 3 : 15),
+          b: sign * (expand ? 1 : 3),
+          c: 0,
+        };
+        for (const baseline of [undefined, sign * total]) {
+          const rects = barRects([row], {
+            ...bars,
+            mode,
+            orientation,
+            baseline,
+            valueScale,
+            series: [c, a, b],
+          });
+          expect(
+            rects.map((r) => (horizontal ? [r.x, r.width] : [r.y, r.height])),
+          ).toEqual([
+            [forward ? 0 : 100, 0],
+            [forward ? 0 : 50, 50],
+            [forward ? 50 : 50 - tail, tail],
+          ]);
+        }
+      }
+    },
+  );
   test.each([NaN, null, undefined, Infinity, -Infinity, 'invalid'])(
     'undefined %s has zero size at the baseline',
     (value) => {

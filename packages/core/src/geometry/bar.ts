@@ -91,13 +91,12 @@ export function barRects<T>(
   const grouped = mode === 'grouped';
   const [a, b] = valueScale.domain;
   const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  const log = valueScale.type === 'log';
   const baseline = valueScale.map(
-    clamp(
-      options.baseline ?? (valueScale.type === 'log' ? lo : 0),
-      lo,
-      Math.max(a, b),
-    ),
+    clamp(options.baseline ?? (log ? lo : 0), lo, hi),
   );
+  const zeroEdge = log ? baseline : valueScale.map(clamp(0, lo, hi));
   const keys = series.map((s) => s.key);
   const slots = createBandScale({
     domain: keys.map((_, i) => i),
@@ -145,15 +144,12 @@ export function barRects<T>(
       let from = baseline;
       let to = NaN;
       const negative = (value ?? 0) < 0;
-      if (value !== null && (valueScale.type !== 'log' || value > 0)) {
+      if (value !== null && (!log || value > 0)) {
         if (stack) {
           const start = negative ? stack.y1 : stack.y0;
-          // Zero is a valid stack edge only on a linear scale.
-          from =
-            start === 0 && valueScale.type === 'log'
-              ? baseline
-              : valueScale.map(start);
-          to = valueScale.map(negative ? stack.y0 : stack.y1);
+          const end = negative ? stack.y0 : stack.y1;
+          from = start === 0 ? zeroEdge : valueScale.map(start);
+          to = end === 0 ? zeroEdge : valueScale.map(end);
         } else to = valueScale.map(value);
       }
       const defined =
