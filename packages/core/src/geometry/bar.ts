@@ -148,7 +148,11 @@ export function barRects<T>(
       if (value !== null && (valueScale.type !== 'log' || value > 0)) {
         if (stack) {
           const start = negative ? stack.y1 : stack.y0;
-          from = start === 0 ? baseline : valueScale.map(start);
+          // Zero is a valid stack edge only on a linear scale.
+          from =
+            start === 0 && valueScale.type === 'log'
+              ? baseline
+              : valueScale.map(start);
           to = valueScale.map(negative ? stack.y0 : stack.y1);
         } else to = valueScale.map(value);
       }

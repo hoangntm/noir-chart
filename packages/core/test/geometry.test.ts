@@ -469,6 +469,75 @@ describe('barRects edge-case matrix', () => {
       [-2, 2.5],
     ]);
   });
+  test.each([
+    [
+      'stacked',
+      'horizontal',
+      [
+        [30, 6],
+        [36, 12],
+        [24, 6],
+        [12, 12],
+      ],
+    ],
+    [
+      'stacked',
+      'vertical',
+      [
+        [24, 6],
+        [12, 12],
+        [30, 6],
+        [36, 12],
+      ],
+    ],
+    [
+      'expand',
+      'horizontal',
+      [
+        [30, 1],
+        [31, 2],
+        [29, 1],
+        [27, 2],
+      ],
+    ],
+    [
+      'expand',
+      'vertical',
+      [
+        [29, 1],
+        [27, 2],
+        [30, 1],
+        [31, 2],
+      ],
+    ],
+  ] as const)(
+    '%s %s bars preserve both cumulative edges with a nonzero baseline',
+    (mode, orientation, spans) => {
+      const horizontal = orientation === 'horizontal';
+      const rects = barRects(
+        [
+          { cat: 'a', a: 2, b: 4 },
+          { cat: 'a', a: -2, b: -4 },
+        ],
+        {
+          ...bars,
+          series: [a, b],
+          mode,
+          orientation,
+          baseline: 5,
+          valueScale: createLinearScale({
+            domain: [-10, 10],
+            range: horizontal ? [0, 60] : [60, 0],
+          }),
+        },
+      );
+      expect(rects.every((r) => r.defined)).toBe(true);
+      expect(rects.map((r) => r.value)).toEqual([2, 4, -2, -4]);
+      expect(
+        rects.map((r) => (horizontal ? [r.x, r.width] : [r.y, r.height])),
+      ).toEqual(spans);
+    },
+  );
   test.each([NaN, null, undefined, Infinity, -Infinity, 'invalid'])(
     'undefined %s has zero size at the baseline',
     (value) => {
